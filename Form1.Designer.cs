@@ -64,7 +64,7 @@
             this.Controls.Add(this.labelIP);
             this.Controls.Add(this.labelStatus);
             this.ForeColor = System.Drawing.Color.Black;
-            this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
+            this.Icon = Properties.Resources.icon;
             this.Name = "Form1";
             this.Text = "MagicGamepad";
             this.Load += new System.EventHandler(this.Form1_Load);
