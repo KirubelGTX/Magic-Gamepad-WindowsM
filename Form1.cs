@@ -22,6 +22,8 @@ using WebSocketSharp;
 using WebSocketSharp.Server;
 using WindowsInput;
 using WindowsInput.Native;
+using System.Management;
+using System.Windows.Forms;
 
 namespace Magic_Gamepad
 {
@@ -34,10 +36,13 @@ namespace Magic_Gamepad
         private IXbox360Controller _xbox360Controller4;
         private WebSocketServer _server;
         private UdpServer udpServer;
+        private BluetoothServer bluetoothServer;
         private int port = 8765;
         private int upd_port = 8766;
         private InputSimulator _inputSimulator;
         private static readonly Regex messagePattern = new Regex(@"Lstick: (-?\d+), (-?\d+) \| Rstick: (-?\d+), (-?\d+)\s*\|\s*Buttons:\s*\[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\]", RegexOptions.Compiled);
+        public static readonly object usersLock = new object();
+        public static int users = 0;
         public Form1()
         {
             InitializeComponent();
@@ -61,7 +66,11 @@ namespace Magic_Gamepad
                 udpServer.Stop();
                 udpServer = null;
             }
-
+            if(bluetoothServer != null)
+            {
+                bluetoothServer.Stop();
+                bluetoothServer = null;
+            }
             // Dispose ViGEm client and controllers
             DisposeViGEm();
 
@@ -235,11 +244,61 @@ namespace Magic_Gamepad
                 Debug.WriteLine($"Failed to connect {playerName} controller after {maxRetries} attempts.");
             }
         }
+        private void InitializeBtServer()
+        {
+            try
+            {
+                bluetoothServer = new BluetoothServer(this.labelStatus);
+                bluetoothServer.MessageReceived += BluetoothServer_MessageReceived;
+                bluetoothServer.Start();
+            }
+            catch (Exception) 
+            {
+                Debug.WriteLine("No Bluetooth");
+            }
+        }
 
+        private void BluetoothServer_MessageReceived(object sender, string message)
+        {
+            Task.Run(() => ExecuteMsg(message));
+        }
 
         private void Form1_Load(object sender, EventArgs e)
         {
+            ManagementEventWatcher watcher = new ManagementEventWatcher();
+            WqlEventQuery query = new WqlEventQuery(
+                "__InstanceModificationEvent",
+                new TimeSpan(0, 0, 2),
+                "TargetInstance ISA 'Win32_NetworkAdapter' AND TargetInstance.Name LIKE '%Bluetooth%'"
+            );
+            watcher.EventArrived += new EventArrivedEventHandler(BluetoothStatusChanged);
+            watcher.Query = query;
+            watcher.Start();
+
+            InitializeBtServer();
             InitializeWebSocketServerWithUdp();
+
+        }
+        private void BluetoothStatusChanged(object sender, EventArrivedEventArgs e)
+        {
+            var instance = (ManagementBaseObject)e.NewEvent["TargetInstance"];
+            var netEnabled = instance["NetEnabled"];
+
+            if (netEnabled != null)
+            {
+                if (bluetoothServer != null)
+                {
+                    bluetoothServer.Start();
+                }
+            }
+            else
+            {
+                if (bluetoothServer != null)
+                {
+                    bluetoothServer.Stop();
+                }
+                Debug.WriteLine("Bt disabled");
+            }
         }
         private void UdpServer_MessageReceived(object sender, string message)
         {
@@ -515,7 +574,7 @@ namespace Magic_Gamepad
                     }
                     else
                     {
-                        Console.Write(message);
+                        Debug.WriteLine(message);
                     }
                     break;
             }
@@ -598,8 +657,6 @@ namespace Magic_Gamepad
     internal class MediaControllerBehavior : WebSocketBehavior
     {
         private Label _label;
-        private static readonly object usersLock = new object();
-        private static int users = 0;
 
 
         public MediaControllerBehavior(Label label)
@@ -609,26 +666,30 @@ namespace Magic_Gamepad
 
         protected override void OnOpen()
         {
-            lock (usersLock)
+            lock (Form1.usersLock)
             {
-                users++;
-                Debug.WriteLine($"New user connected. Total users: {users}");
+                Form1.users++;
+                Debug.WriteLine($"New user connected. Total users: {Form1.users}");
             }
 
             Debug.WriteLine("New connection from " + Context.UserEndPoint);
-            _label.Invoke(new Action(() => _label.Text = "Connected"));
+            _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.users})"));
         }
 
         protected override void OnClose(CloseEventArgs e)
         {
-            lock (usersLock)
+            lock (Form1.usersLock)
             {
-                users--;
-                Debug.WriteLine($"User disconnected. Total users: {users}");
+                Form1.users--;
+                Debug.WriteLine($"User disconnected. Total users: {Form1.users}");
 
-                if (users == 0)
+                if (Form1.users == 0)
                 {
                     _label.Invoke(new Action(() => _label.Text = "Disconnected"));
+                }
+                else
+                {
+                    _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.users})"));
                 }
             }
         }
