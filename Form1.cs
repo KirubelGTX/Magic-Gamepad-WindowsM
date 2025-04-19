@@ -24,6 +24,7 @@ using WindowsInput;
 using WindowsInput.Native;
 using System.Management;
 using System.Windows.Forms;
+using System.Collections.Concurrent;
 
 namespace Magic_Gamepad
 {
@@ -132,7 +133,7 @@ namespace Magic_Gamepad
             if (!IsPortInUse(port) && !IsPortInUse(upd_port))
             {
                 udpServer = new UdpServer(upd_port);
-                udpServer.MessageReceived += UdpServer_MessageReceived;
+                udpServer.MessageReceived += MessageReceived;
                 _server = new WebSocketServer(System.Net.IPAddress.Any, port);
                 _server.AddWebSocketService("/", () => new MediaControllerBehavior(this.labelStatus));
                 try
@@ -249,7 +250,7 @@ namespace Magic_Gamepad
             try
             {
                 bluetoothServer = new BluetoothServer(this.labelStatus);
-                bluetoothServer.MessageReceived += BluetoothServer_MessageReceived;
+                bluetoothServer.MessageReceived += MessageReceived;
                 bluetoothServer.Start();
             }
             catch (Exception) 
@@ -257,11 +258,53 @@ namespace Magic_Gamepad
                 Debug.WriteLine("No Bluetooth");
             }
         }
-
-        private void BluetoothServer_MessageReceived(object sender, string message)
+        private class ControllerQueue
         {
-            Task.Run(() => ExecuteMsg(message));
+            public readonly ConcurrentQueue<string> Queue = new ConcurrentQueue<string>();
+            public bool IsProcessing = false;
+            public readonly object LockObj = new object();
         }
+
+        private readonly Dictionary<object, ControllerQueue> controllerQueues = new Dictionary<object, ControllerQueue>();
+        private readonly object queuesLock = new object();
+        private void MessageReceived(object sender, string message)
+        {
+            ControllerQueue queue;
+
+            lock (queuesLock)
+            {
+                if (!controllerQueues.TryGetValue(sender, out queue))
+                {
+                    queue = new ControllerQueue();
+                    controllerQueues[sender] = queue;
+                }
+            }
+
+            queue.Queue.Enqueue(message);
+            ProcessControllerQueue(queue);
+        }
+        private void ProcessControllerQueue(ControllerQueue controllerQueue)
+        {
+            lock (controllerQueue.LockObj)
+            {
+                if (controllerQueue.IsProcessing) return;
+                controllerQueue.IsProcessing = true;
+            }
+
+            Task.Run(() =>
+            {
+                while (controllerQueue.Queue.TryDequeue(out var msg))
+                {
+                    ExecuteMsg(msg); // or await if async
+                }
+
+                lock (controllerQueue.LockObj)
+                {
+                    controllerQueue.IsProcessing = false;
+                }
+            });
+        }
+
 
         private void Form1_Load(object sender, EventArgs e)
         {
@@ -299,10 +342,6 @@ namespace Magic_Gamepad
                 }
                 Debug.WriteLine("Bt disabled");
             }
-        }
-        private void UdpServer_MessageReceived(object sender, string message)
-        {
-            Task.Run(() => ExecuteMsg(message));
         }
         private void ResetController(IXbox360Controller controller)
         {

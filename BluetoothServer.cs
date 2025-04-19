@@ -141,25 +141,23 @@ namespace Magic_Gamepad
         private void HandleClient(BluetoothClient client)
         {
             NetworkStream stream = _clientStreams[client];
-            byte[] buffer = new byte[256];
-
+            StreamReader reader = new StreamReader(stream, Encoding.ASCII);
+    
             while (_isRunning)
             {
                 try
-                { 
-                    int bytesRead = stream.Read(buffer, 0, buffer.Length);
-                    if (bytesRead > 0)
+                {
+                    string message = reader.ReadLine(); // reads until \n
+                    if (message != null)
                     {
-                        string message = Encoding.ASCII.GetString(buffer, 0, bytesRead);
+                        //Debug.WriteLine(message);
                         if (message == "Disconnect")
                         {
-                            SendAcknowledgment(client);
                             HandleDisconnect(client);
                         }
                         else
                         {
                             OnMessageReceived(message);
-                            SendAcknowledgment(client);
                         }
                     }
                 }
@@ -168,23 +166,6 @@ namespace Magic_Gamepad
                     HandleDisconnect(client);
                     break;
                 }
-            }
-        }
-
-        private void SendAcknowledgment(BluetoothClient client)
-        {
-            try
-            {
-                string ack = "ACK";
-                byte[] ackBytes = Encoding.ASCII.GetBytes(ack);
-                NetworkStream stream = _clientStreams[client];
-                stream.Write(ackBytes, 0, ackBytes.Length);
-                stream.Flush();
-                Debug.WriteLine("Sent acknowledgment to client.");
-            }
-            catch (IOException ex)
-            {
-                Debug.WriteLine("Error sending acknowledgment: " + ex.Message);
             }
         }
 
