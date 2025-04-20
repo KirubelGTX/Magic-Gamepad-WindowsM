@@ -43,7 +43,7 @@ namespace Magic_Gamepad
         private InputSimulator _inputSimulator;
         private static readonly Regex messagePattern = new Regex(@"Lstick: (-?\d+), (-?\d+) \| Rstick: (-?\d+), (-?\d+)\s*\|\s*Buttons:\s*\[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\]", RegexOptions.Compiled);
         public static readonly object usersLock = new object();
-        public static int users = 0;
+        public static HashSet<string> connectedUsers = new HashSet<string>();
         public Form1()
         {
             InitializeComponent();
@@ -692,11 +692,10 @@ namespace Magic_Gamepad
         }
     }
 
-    // Make the MediaControllerBehavior class internal or public
     internal class MediaControllerBehavior : WebSocketBehavior
     {
         private Label _label;
-
+        private string _userKey;// each user will have seperate user key since it is not static and new object is created for each connection.
 
         public MediaControllerBehavior(Label label)
         {
@@ -705,32 +704,32 @@ namespace Magic_Gamepad
 
         protected override void OnOpen()
         {
+            _userKey = Context.UserEndPoint.ToString(); // Store the user key here
             lock (Form1.usersLock)
             {
-                Form1.users++;
-                Debug.WriteLine($"New user connected. Total users: {Form1.users}");
+                Form1.connectedUsers.Add(_userKey);
+                Debug.WriteLine($"New user connected: {_userKey}. Total users: {Form1.connectedUsers.Count}");
             }
 
-            Debug.WriteLine("New connection from " + Context.UserEndPoint);
-            _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.users})"));
+            _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.connectedUsers.Count})"));
         }
 
         protected override void OnClose(CloseEventArgs e)
         {
             lock (Form1.usersLock)
             {
-                Form1.users--;
-                Debug.WriteLine($"User disconnected. Total users: {Form1.users}");
-
-                if (Form1.users == 0)
+                if (Form1.connectedUsers.Contains(_userKey))
                 {
-                    _label.Invoke(new Action(() => _label.Text = "Disconnected"));
-                }
-                else
-                {
-                    _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.users})"));
+                    Form1.connectedUsers.Remove(_userKey);
+                    Debug.WriteLine($"User disconnected: {_userKey}. Total users: {Form1.connectedUsers.Count}");
                 }
             }
+
+            _label.Invoke(new Action(() =>
+            {
+                _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
+            }));
         }
     }
+
 }

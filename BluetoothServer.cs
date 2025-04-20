@@ -20,7 +20,7 @@ namespace Magic_Gamepad
         private bool _isRunning;
         private Thread _acceptThread;
         private Label _label;
-
+        private Dictionary<BluetoothClient, string> _clientKeys = new Dictionary<BluetoothClient, string>();
         public event EventHandler<string> MessageReceived;
 
         public BluetoothServer(Label label)
@@ -46,7 +46,6 @@ namespace Magic_Gamepad
             _acceptThread = new Thread(ReceiveMessages);
             _acceptThread.Start();
         }
-
         public void Stop()
         {
             _isRunning = false;
@@ -60,20 +59,21 @@ namespace Magic_Gamepad
                 }
                 catch { }
             }
+
             try
             {
                 _bluetoothListener.Stop();
             }
             catch { }
+
             Debug.WriteLine("Bluetooth server stopped.");
 
             lock (Form1.usersLock)
             {
-                Form1.users = 0;
+                Form1.connectedUsers.Clear();
                 _label?.Invoke(new Action(() => _label.Text = "Disconnected"));
             }
         }
-
         private void ReceiveMessages()
         {
             while (_isRunning)
@@ -81,12 +81,15 @@ namespace Magic_Gamepad
                 try
                 {
                     BluetoothClient client = _bluetoothListener.AcceptBluetoothClient();
-                    Debug.WriteLine("Client connected.");
+                    string clientKey = client.Client.RemoteEndPoint.ToString();
+                    _clientKeys[client] = clientKey;
+
+                    Debug.WriteLine("Client connected: " + clientKey);
 
                     lock (Form1.usersLock)
                     {
-                        Form1.users++;
-                        _label?.Invoke(new Action(() => _label.Text = $"Connected ({Form1.users})"));
+                        Form1.connectedUsers.Add(clientKey);
+                        _label?.Invoke(new Action(() => _label.Text = $"Connected ({Form1.connectedUsers.Count})"));
                     }
 
                     _clients.Add(client);
@@ -95,6 +98,7 @@ namespace Magic_Gamepad
 
                     Thread clientThread = new Thread(() => HandleClient(client));
                     clientThread.Start();
+
                 }
                 catch (Exception ex)
                 {
@@ -104,33 +108,31 @@ namespace Magic_Gamepad
         }
         private void HandleDisconnect(BluetoothClient client)
         {
-            Debug.WriteLine("Client disconnected.");
-            if (_clientStreams.ContainsKey(client) || _clients.Contains(client))
-            {
-                lock (Form1.usersLock)
-                {
-                    Form1.users--;
-                    Debug.WriteLine($"User disconnected. Total users: {Form1.users}");
+            string clientKey = _clientKeys.ContainsKey(client) ? _clientKeys[client] : "Unknown";
+            Debug.WriteLine("Client disconnected: " + clientKey);
 
-                    if (Form1.users == 0)
-                    {
-                        _label.Invoke(new Action(() => _label.Text = "Disconnected"));
-                    }
-                    else
-                    {
-                        try
-                        {
-                            _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.users})"));
-                        }
-                        catch { }
-                    }
+            lock (Form1.usersLock)
+            {
+                Form1.connectedUsers.Remove(clientKey);
+
+                if (Form1.connectedUsers.Count == 0)
+                {
+                    _label?.Invoke(new Action(() => _label.Text = "Disconnected"));
+                }
+                else
+                {
+                    _label?.Invoke(new Action(() => _label.Text = $"Connected ({Form1.connectedUsers.Count})"));
                 }
             }
+
+            _clientKeys.Remove(client);
+
             if (_clientStreams.ContainsKey(client))
             {
                 try { _clientStreams[client].Close(); } catch { }
                 _clientStreams.Remove(client);
             }
+
             if (_clients.Contains(client))
             {
                 try { client.Close(); } catch { }
