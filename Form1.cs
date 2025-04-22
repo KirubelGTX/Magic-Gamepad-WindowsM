@@ -222,6 +222,7 @@ namespace Magic_Gamepad
             {
                 try
                 {
+                    // Check if the controller is already connected
                     controller.Connect();
                     Debug.WriteLine($"{playerName} controller connected.");
                     connected = true;
@@ -230,8 +231,12 @@ namespace Magic_Gamepad
                 {
                     retryCount++;
                     Debug.WriteLine($"Win32 exception occurred: {ex.Message}. Retrying ({retryCount}/{maxRetries})...");
-                    Thread.Sleep(1000); // Optional: wait for a second before retrying
-                    //controller.Disconnect();
+
+                    //if any error comment the below lines and revert back Thread.Sleep(1000); only
+                    // Ensure proper cleanup on failure
+                    controller.Disconnect();
+                    // Add a small delay between retries to allow resources to free up
+                    Thread.Sleep(300); // 300 ms delay
                 }
                 catch (Exception ex)
                 {
@@ -245,6 +250,7 @@ namespace Magic_Gamepad
                 Debug.WriteLine($"Failed to connect {playerName} controller after {maxRetries} attempts.");
             }
         }
+
         private void InitializeBtServer()
         {
             try
@@ -729,6 +735,7 @@ namespace Magic_Gamepad
             {
                 _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
             }));
+            
         }
     }
 
