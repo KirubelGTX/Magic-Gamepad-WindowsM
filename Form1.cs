@@ -194,14 +194,11 @@ namespace Magic_Gamepad
             try
             {
                 _client = new ViGEmClient();
-                _xbox360Controller1=_client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller1, "Player 1");
-                _xbox360Controller2 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller2, "Player 2");
-                _xbox360Controller3 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller3, "Player 3");
-                _xbox360Controller4 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller4, "Player 4");
+                _xbox360Controller1 = TryConnectController(_client, "Player 1");
+                _xbox360Controller2 = TryConnectController(_client, "Player 2");
+                _xbox360Controller3 = TryConnectController(_client, "Player 3");
+                _xbox360Controller4 = TryConnectController(_client, "Player 4");
+
             }
             catch (VigemBusNotFoundException)
             {
@@ -212,43 +209,39 @@ namespace Magic_Gamepad
             }
         }
 
-        private void TryConnectController(IXbox360Controller controller, string playerName)
+        private IXbox360Controller TryConnectController(ViGEmClient client, string playerName)
         {
             int retryCount = 0;
             const int maxRetries = 3;
-            bool connected = false;
 
-            while (!connected && retryCount < maxRetries)
+            while (retryCount < maxRetries)
             {
+                IXbox360Controller controller = null;
                 try
                 {
-                    // Check if the controller is already connected
+                    controller = client.CreateXbox360Controller();
                     controller.Connect();
                     Debug.WriteLine($"{playerName} controller connected.");
-                    connected = true;
+                    return controller; // Success
                 }
                 catch (Win32Exception ex)
                 {
                     retryCount++;
-                    Debug.WriteLine($"Win32 exception occurred: {ex.Message}. Retrying ({retryCount}/{maxRetries})...");
-
-                    //if any error comment the below lines and revert back Thread.Sleep(1000); only
-                    // Ensure proper cleanup on failure
-                    controller.Disconnect();
-                    // Add a small delay between retries to allow resources to free up
-                    Thread.Sleep(300); // 300 ms delay
+                    Debug.WriteLine($"Win32Exception while connecting {playerName}: {ex.Message} (Retry {retryCount}/{maxRetries})");
+                    try { controller?.Disconnect(); } catch { }
+                    try { (controller as IDisposable)?.Dispose(); } catch { }
+                    client.Dispose();
+                    Thread.Sleep(300); // Give system time to clean up
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"An unexpected error occurred while connecting {playerName} controller: {ex.Message}");
+                    Debug.WriteLine($"Unexpected error for {playerName}: {ex.Message}");
                     break;
                 }
             }
 
-            if (!connected)
-            {
-                Debug.WriteLine($"Failed to connect {playerName} controller after {maxRetries} attempts.");
-            }
+            Debug.WriteLine($"❌ Failed to connect {playerName} controller after {maxRetries} attempts.");
+            return null;
         }
 
         private void InitializeBtServer()
