@@ -156,11 +156,17 @@ namespace Magic_Gamepad
                         if (message == "Disconnect")
                         {
                             HandleDisconnect(client);
+                            break;
                         }
                         else
                         {
                             OnMessageReceived(message);
                         }
+                    }
+                    else//comment if something goes wrong
+                    {
+                        HandleDisconnect(client);
+                        break;
                     }
                 }
                 catch (Exception)
