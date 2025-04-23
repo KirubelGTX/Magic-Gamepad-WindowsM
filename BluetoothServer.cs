@@ -152,16 +152,7 @@ namespace Magic_Gamepad
                     string message = reader.ReadLine(); // reads until \n
                     if (message != null)
                     {
-                        //Debug.WriteLine(message);
-                        if (message == "Disconnect")
-                        {
-                            HandleDisconnect(client);
-                            break;
-                        }
-                        else
-                        {
-                            OnMessageReceived(message);
-                        }
+                        OnMessageReceived(message);   
                     }
                     else//comment if something goes wrong
                     {
