@@ -226,12 +226,11 @@ namespace Magic_Gamepad
                 }
                 catch (Win32Exception ex)
                 {
-                    retryCount++;
+                    
                     Debug.WriteLine($"Win32Exception while connecting {playerName}: {ex.Message} (Retry {retryCount}/{maxRetries})");
                     try { controller?.Disconnect(); } catch { }
-                    try { (controller as IDisposable)?.Dispose(); } catch { }
-                    client.Dispose();
-                    Thread.Sleep(300); // Give system time to clean up
+                    try { controller.Connect(); return controller;  } catch { }
+                    //client.Dispose();
                 }
                 catch (Exception ex)
                 {
