@@ -193,11 +193,25 @@ namespace Magic_Gamepad
         {
             try
             {
-                _client = new ViGEmClient();
+                /*_client = new ViGEmClient();
                 _xbox360Controller1 = TryConnectController(_client, "Player 1");
                 _xbox360Controller2 = TryConnectController(_client, "Player 2");
                 _xbox360Controller3 = TryConnectController(_client, "Player 3");
-                _xbox360Controller4 = TryConnectController(_client, "Player 4");
+                _xbox360Controller4 = TryConnectController(_client, "Player 4");*/
+
+                _client = new ViGEmClient();
+
+                _xbox360Controller1 = _client.CreateXbox360Controller();
+                TryConnectController(_xbox360Controller1, "Player 1");
+
+                _xbox360Controller2 = _client.CreateXbox360Controller();
+                TryConnectController(_xbox360Controller2, "Player 2");
+
+                _xbox360Controller3 = _client.CreateXbox360Controller();
+                TryConnectController(_xbox360Controller3, "Player 3");
+
+                _xbox360Controller4 = _client.CreateXbox360Controller();
+                TryConnectController(_xbox360Controller4, "Player 4");
 
             }
             catch (VigemBusNotFoundException)
@@ -208,8 +222,40 @@ namespace Magic_Gamepad
                 Environment.Exit(0);
             }
         }
+        private void TryConnectController(IXbox360Controller controller, string playerName)
+        {
+            int retryCount = 0;
+            const int maxRetries = 3;
+            bool connected = false;
 
-        private IXbox360Controller TryConnectController(ViGEmClient client, string playerName)
+            while (!connected && retryCount < maxRetries)
+            {
+                try
+                {
+                    controller.Connect();
+                    Debug.WriteLine($"{playerName} controller connected.");
+                    connected = true;
+                }
+                catch (Win32Exception ex)
+                {
+                    retryCount++;
+                    Debug.WriteLine($"Win32 exception occurred: {ex.Message}. Retrying ({retryCount}/{maxRetries})...");
+                    Thread.Sleep(1000); // Optional: wait for a second before retrying
+                    //controller.Disconnect();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"An unexpected error occurred while connecting {playerName} controller: {ex.Message}");
+                    break;
+                }
+            }
+
+            if (!connected)
+            {
+                Debug.WriteLine($"Failed to connect {playerName} controller after {maxRetries} attempts.");
+            }
+        }
+        /*private IXbox360Controller TryConnectController(ViGEmClient client, string playerName)
         {
             int retryCount = 0;
             const int maxRetries = 3;
@@ -226,11 +272,11 @@ namespace Magic_Gamepad
                 }
                 catch (Win32Exception ex)
                 {
-                    
-                    Debug.WriteLine($"Win32Exception while connecting {playerName}: {ex.Message} (Retry {retryCount}/{maxRetries})");
-                    try { controller?.Disconnect(); } catch { }
-                    try { controller.Connect(); return controller;  } catch { }
-                    //client.Dispose();
+                    retryCount++;
+                    Console.WriteLine($"[Retry {retryCount}] Win32Exception for {playerName}: {ex.Message}");
+                    Thread.Sleep(300);
+                    controller?.Disconnect();
+                    (controller as IDisposable)?.Dispose();
                 }
                 catch (Exception ex)
                 {
@@ -241,7 +287,7 @@ namespace Magic_Gamepad
 
             Debug.WriteLine($"❌ Failed to connect {playerName} controller after {maxRetries} attempts.");
             return null;
-        }
+        }*/
 
         private void InitializeBtServer()
         {
