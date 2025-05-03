@@ -31,10 +31,10 @@ namespace Magic_Gamepad
     public partial class Form1 : Form
     {
         private ViGEmClient _client;
-        private IXbox360Controller _xbox360Controller1;
-        private IXbox360Controller _xbox360Controller2;
-        private IXbox360Controller _xbox360Controller3;
-        private IXbox360Controller _xbox360Controller4;
+        private static IXbox360Controller _xbox360Controller1;
+        private static IXbox360Controller _xbox360Controller2;
+        private static IXbox360Controller _xbox360Controller3;
+        private static IXbox360Controller _xbox360Controller4;
         private WebSocketServer _server;
         private UdpServer udpServer;
         private BluetoothServer bluetoothServer;
@@ -387,7 +387,14 @@ namespace Magic_Gamepad
                 Debug.WriteLine("Bt disabled");
             }
         }
-        private void ResetController(IXbox360Controller controller)
+        public static void ResetControllers()
+        {
+            ResetController(_xbox360Controller1);
+            ResetController(_xbox360Controller2);
+            ResetController(_xbox360Controller3);
+            ResetController(_xbox360Controller4);
+        }
+        private static void ResetController(IXbox360Controller controller)
         {
             // Reset axis values
             controller.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
@@ -773,7 +780,7 @@ namespace Magic_Gamepad
             {
                 _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
             }));
-            
+            Form1.ResetControllers();
         }
     }
 
