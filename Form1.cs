@@ -31,10 +31,7 @@ namespace Magic_Gamepad
     public partial class Form1 : Form
     {
         private ViGEmClient _client;
-        private static IXbox360Controller _xbox360Controller1;
-        private static IXbox360Controller _xbox360Controller2;
-        private static IXbox360Controller _xbox360Controller3;
-        private static IXbox360Controller _xbox360Controller4;
+        private static IXbox360Controller[] _controllers = new IXbox360Controller[4];
         private WebSocketServer _server;
         private UdpServer udpServer;
         private BluetoothServer bluetoothServer;
@@ -82,10 +79,9 @@ namespace Magic_Gamepad
         {
             try
             {
-                _xbox360Controller1?.Disconnect();
-                _xbox360Controller2?.Disconnect();
-                _xbox360Controller3?.Disconnect();
-                _xbox360Controller4.Disconnect();
+                foreach (var controller in _controllers)
+                    controller?.Disconnect();
+
                 _client?.Dispose();
             }
             catch (Exception ex)
@@ -193,25 +189,15 @@ namespace Magic_Gamepad
         {
             try
             {
-                /*_client = new ViGEmClient();
-                _xbox360Controller1 = TryConnectController(_client, "Player 1");
-                _xbox360Controller2 = TryConnectController(_client, "Player 2");
-                _xbox360Controller3 = TryConnectController(_client, "Player 3");
-                _xbox360Controller4 = TryConnectController(_client, "Player 4");*/
 
                 _client = new ViGEmClient();
 
-                _xbox360Controller1 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller1, "Player 1");
-
-                _xbox360Controller2 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller2, "Player 2");
-
-                _xbox360Controller3 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller3, "Player 3");
-
-                _xbox360Controller4 = _client.CreateXbox360Controller();
-                TryConnectController(_xbox360Controller4, "Player 4");
+                for (int i = 0; i < 4; i++)
+                {
+                    _controllers[i] = _client.CreateXbox360Controller();
+                    _controllers[i].AutoSubmitReport = false;
+                    TryConnectController(_controllers[i], $"Player {i + 1}");
+                }
 
             }
             catch (VigemBusNotFoundException)
@@ -255,39 +241,6 @@ namespace Magic_Gamepad
                 Debug.WriteLine($"Failed to connect {playerName} controller after {maxRetries} attempts.");
             }
         }
-        /*private IXbox360Controller TryConnectController(ViGEmClient client, string playerName)
-        {
-            int retryCount = 0;
-            const int maxRetries = 3;
-
-            while (retryCount < maxRetries)
-            {
-                IXbox360Controller controller = null;
-                try
-                {
-                    controller = client.CreateXbox360Controller();
-                    controller.Connect();
-                    Debug.WriteLine($"{playerName} controller connected.");
-                    return controller; // Success
-                }
-                catch (Win32Exception ex)
-                {
-                    retryCount++;
-                    Console.WriteLine($"[Retry {retryCount}] Win32Exception for {playerName}: {ex.Message}");
-                    Thread.Sleep(300);
-                    controller?.Disconnect();
-                    (controller as IDisposable)?.Dispose();
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Unexpected error for {playerName}: {ex.Message}");
-                    break;
-                }
-            }
-
-            Debug.WriteLine($"❌ Failed to connect {playerName} controller after {maxRetries} attempts.");
-            return null;
-        }*/
 
         private void InitializeBtServer()
         {
@@ -302,54 +255,50 @@ namespace Magic_Gamepad
                 Debug.WriteLine("No Bluetooth");
             }
         }
-        private class ControllerQueue
+        // Replaced ControllerQueue with ControllerState because queue holds previous messages and consume memory.
+        private class ControllerState
         {
-            public readonly ConcurrentQueue<string> Queue = new ConcurrentQueue<string>();
-            public bool IsProcessing = false;
-            public readonly object LockObj = new object();
+            public volatile string LatestMessage;
+            public int IsProcessing = 0;
         }
 
-        private readonly Dictionary<object, ControllerQueue> controllerQueues = new Dictionary<object, ControllerQueue>();
-        private readonly object queuesLock = new object();
+        private readonly ConcurrentDictionary<object, ControllerState> controllerStates = new ConcurrentDictionary<object, ControllerState>();
+
         private void MessageReceived(object sender, string message)
         {
-            ControllerQueue queue;
+            var state = controllerStates.GetOrAdd(sender, _ => new ControllerState());
 
-            lock (queuesLock)
-            {
-                if (!controllerQueues.TryGetValue(sender, out queue))
-                {
-                    queue = new ControllerQueue();
-                    controllerQueues[sender] = queue;
-                }
-            }
+            // overwrite old frame
+            state.LatestMessage = message;
 
-            queue.Queue.Enqueue(message);
-            ProcessControllerQueue(queue);
-        }
-        private void ProcessControllerQueue(ControllerQueue controllerQueue)
-        {
-            lock (controllerQueue.LockObj)
-            {
-                if (controllerQueue.IsProcessing) return;
-                controllerQueue.IsProcessing = true;
-            }
+            // already processing?
+            if (Interlocked.CompareExchange(ref state.IsProcessing, 1, 0) != 0)
+                return;
 
             Task.Run(() =>
             {
-                while (controllerQueue.Queue.TryDequeue(out var msg))
+                while (true)
                 {
-                    ExecuteMsg(msg); // or await if async
+                    var msg = state.LatestMessage;
+
+                    // clear AFTER reading
+                    state.LatestMessage = null;
+
+                    if (msg != null)
+                        ExecuteMsg(msg);
+
+                    // check if new packet arrived while processing
+                    if (state.LatestMessage == null)
+                        break;
                 }
 
-                lock (controllerQueue.LockObj)
-                {
-                    controllerQueue.IsProcessing = false;
-                }
+                Interlocked.Exchange(ref state.IsProcessing, 0);
+
+                // race protection
+                if (state.LatestMessage != null)
+                    MessageReceived(sender, state.LatestMessage);
             });
         }
-
-
         private void Form1_Load(object sender, EventArgs e)
         {
             ManagementEventWatcher watcher = new ManagementEventWatcher();
@@ -389,39 +338,21 @@ namespace Magic_Gamepad
         }
         public static void ResetControllers()
         {
-            ResetController(_xbox360Controller1);
-            ResetController(_xbox360Controller2);
-            ResetController(_xbox360Controller3);
-            ResetController(_xbox360Controller4);
+            foreach (var controller in _controllers)
+                ResetController(controller);
         }
         private static void ResetController(IXbox360Controller controller)
         {
-            // Reset axis values
-            controller.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
-            controller.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
-            controller.SetAxisValue(Xbox360Axis.RightThumbX, 0);
-            controller.SetAxisValue(Xbox360Axis.RightThumbY, 0);
-
-            // Reset slider values
-            controller.SetSliderValue(Xbox360Slider.LeftTrigger, 0);
-            controller.SetSliderValue(Xbox360Slider.RightTrigger, 0);
+            controller.LeftThumbX = 0;
+            controller.LeftThumbY = 0;
+            controller.RightThumbX = 0;
+            controller.RightThumbY = 0;
+            controller.LeftTrigger = 0;
+            controller.RightTrigger = 0;
 
             // Reset button states
-            controller.SetButtonState(Xbox360Button.A, false);
-            controller.SetButtonState(Xbox360Button.B, false);
-            controller.SetButtonState(Xbox360Button.X, false);
-            controller.SetButtonState(Xbox360Button.Y, false);
-            controller.SetButtonState(Xbox360Button.LeftShoulder, false);
-            controller.SetButtonState(Xbox360Button.RightShoulder, false);
-            controller.SetButtonState(Xbox360Button.LeftThumb, false);
-            controller.SetButtonState(Xbox360Button.RightThumb, false);
-            controller.SetButtonState(Xbox360Button.Up, false);
-            controller.SetButtonState(Xbox360Button.Down, false);
-            controller.SetButtonState(Xbox360Button.Left, false);
-            controller.SetButtonState(Xbox360Button.Right, false);
-
-            // If you have additional buttons like Xbox360Button.Guide, reset its state here if needed
-            // controller.SetButtonState(Xbox360Button.Guide, false);
+            controller.ButtonState = 0;
+            controller.SubmitReport();
         }
         public static VirtualKeyCode CharToVKey(char character)
         {
@@ -469,50 +400,88 @@ namespace Magic_Gamepad
         private void EmulateGamepad(IXbox360Controller controller, string input)
         {
             input = input.Trim();
-            //Debug.WriteLine(input);
             var match = messagePattern.Match(input);
+            if (!match.Success) return;
+            //Client sends Y, X instead of X, Y for Joysticks
+            int LstickY = int.Parse(match.Groups[1].Value);
+            int LstickX = int.Parse(match.Groups[2].Value);
+            int RstickY = int.Parse(match.Groups[3].Value);
+            int RstickX = int.Parse(match.Groups[4].Value);
+            int Lt = int.Parse(match.Groups[9].Value);
+            int Rt = int.Parse(match.Groups[10].Value);
 
-            if (match.Success)
-            {
-                int LstickX = int.Parse(match.Groups[1].Value);
-                int LstickY = int.Parse(match.Groups[2].Value);
-                int RstickX = int.Parse(match.Groups[3].Value);
-                int RstickY = int.Parse(match.Groups[4].Value);
-                int Rt = int.Parse(match.Groups[10].Value);
-                int Lt = int.Parse(match.Groups[9].Value);
+            controller.LeftThumbX = (short)LstickX;
+            controller.LeftThumbY = (short)LstickY;
+            controller.RightThumbX = (short)RstickX;
+            controller.RightThumbY = (short)RstickY;
+            controller.LeftTrigger = (byte)Lt;
+            controller.RightTrigger = (byte)Rt;
+            
+            //A ushort is 16 bits, and each bit is one button:
+            // |= is like += but for ushort it 
+            // buttons = buttons | Xbox360Button.A.Value; is the non shorhand verison.
+            ushort buttons = 0;
+            if (int.Parse(match.Groups[5].Value) != 0) buttons |= Xbox360Button.A.Value;
+            if (int.Parse(match.Groups[6].Value) != 0) buttons |= Xbox360Button.X.Value;
+            if (int.Parse(match.Groups[7].Value) != 0) buttons |= Xbox360Button.B.Value;
+            if (int.Parse(match.Groups[8].Value) != 0) buttons |= Xbox360Button.Y.Value;
+            if (int.Parse(match.Groups[11].Value) != 0) buttons |= Xbox360Button.LeftShoulder.Value;
+            if (int.Parse(match.Groups[12].Value) != 0) buttons |= Xbox360Button.RightShoulder.Value;
+            if (int.Parse(match.Groups[13].Value) != 0) buttons |= Xbox360Button.LeftThumb.Value;
+            if (int.Parse(match.Groups[14].Value) != 0) buttons |= Xbox360Button.RightThumb.Value;
+            if (int.Parse(match.Groups[15].Value) != 0) buttons |= Xbox360Button.Up.Value;
+            if (int.Parse(match.Groups[16].Value) != 0) buttons |= Xbox360Button.Down.Value;
+            if (int.Parse(match.Groups[17].Value) != 0) buttons |= Xbox360Button.Left.Value;
+            if (int.Parse(match.Groups[18].Value) != 0) buttons |= Xbox360Button.Right.Value;
+            if (int.Parse(match.Groups[19].Value) != 0) buttons |= Xbox360Button.Start.Value;
+            if (int.Parse(match.Groups[20].Value) != 0) buttons |= Xbox360Button.Back.Value;
+            if (int.Parse(match.Groups[21].Value) != 0) buttons |= Xbox360Button.Guide.Value;
 
-                /*Debug.WriteLine("Lstick: " + LstickX + ", " + LstickY);
-                Debug.WriteLine("Rstick: " + RstickX + ", " + RstickY);
-                Debug.WriteLine("Rt:"+Rt);*/
-                controller.SetAxisValue(Xbox360Axis.LeftThumbY, (short)LstickX);
-                controller.SetAxisValue(Xbox360Axis.LeftThumbX, (short)LstickY);
-                controller.SetAxisValue(Xbox360Axis.RightThumbY, (short)RstickX);
-                controller.SetAxisValue(Xbox360Axis.RightThumbX, (short)RstickY);
-                controller.SetSliderValue(Xbox360Slider.LeftTrigger, (byte)Lt);
-                controller.SetSliderValue(Xbox360Slider.RightTrigger, (byte)Rt);
-
-                // Set button states
-                controller.SetButtonState(Xbox360Button.A, int.Parse(match.Groups[5].Value) != 0);
-                controller.SetButtonState(Xbox360Button.X, int.Parse(match.Groups[6].Value) != 0);
-                controller.SetButtonState(Xbox360Button.B, int.Parse(match.Groups[7].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Y, int.Parse(match.Groups[8].Value) != 0);
-                controller.SetButtonState(Xbox360Button.LeftShoulder, int.Parse(match.Groups[11].Value) != 0);
-                controller.SetButtonState(Xbox360Button.RightShoulder, int.Parse(match.Groups[12].Value) != 0);
-                controller.SetButtonState(Xbox360Button.LeftThumb, int.Parse(match.Groups[13].Value) != 0);
-                controller.SetButtonState(Xbox360Button.RightThumb, int.Parse(match.Groups[14].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Up, int.Parse(match.Groups[15].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Down, int.Parse(match.Groups[16].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Left, int.Parse(match.Groups[17].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Right, int.Parse(match.Groups[18].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Start, int.Parse(match.Groups[19].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Back, int.Parse(match.Groups[20].Value) != 0);
-                controller.SetButtonState(Xbox360Button.Guide, int.Parse(match.Groups[21].Value) != 0);
-            }
-            else
-            {
-                //Debug.WriteLine(input);
-                //Debug.WriteLine("Input string format is incorrect.");
-            }
+            controller.ButtonState = buttons;
+            controller.SubmitReport();
+            // The client sends button states as 0 or 1 for each button inside the message string.
+            // The regex extracts them into groups e.g. match.Groups[5] = A button state (0 or 1)
+            //
+            // Instead of calling SetButtonState() 15 times (15 separate driver calls),
+            // we build a single ushort where each bit represents one button's state:
+            //
+            // Bit:  15   14   13   12   11    10     9    8    7    6     5     4      3     2    1    0
+            //      [ Y ][ X ][ B ][ A ][---][Guide][RB] [LB] [R3] [L3] [Back][Start][Right][Left][Down][Up]
+            //
+            // ushort is 16 bits, each bit is independently either 0 (not pressed) or 1 (pressed)
+            // It is NOT an array — it is one number whose individual binary digits represent button states
+            //
+            // Each Xbox360Button.X.Value is a pre-baked ushort with exactly ONE bit set to 1:
+            //   Xbox360Button.A.Value     = 0x1000 = 0001 0000 0000 0000  (bit 12)
+            //   Xbox360Button.B.Value     = 0x2000 = 0010 0000 0000 0000  (bit 13)
+            //   Xbox360Button.Up.Value    = 0x0001 = 0000 0000 0000 0001  (bit 0)
+            //   ...and so on for each button
+            //
+            // We start with buttons = 0, meaning every bit is 0 = every button not pressed:
+            //   buttons = 0000 0000 0000 0000
+            //
+            // For each button we check the group value from the regex:
+            //   - Client sent 1 (pressed)  → if condition is true  → |= runs → that button's bit is set to 1
+            //   - Client sent 0 (released) → if condition is false → |= skips → bit stays 0
+            //
+            // |= (bitwise OR assign) only ever turns bits ON, never off:
+            //   buttons  = 0000 0000 0000 0000   (nothing pressed yet)
+            //   A.Value  = 0001 0000 0000 0000   (bit 12 is 1)
+            //   buttons |= A.Value
+            //   buttons  = 0001 0000 0000 0000   (bit 12 now on, all others untouched)
+            //
+            // If both A and Up are pressed:
+            //   buttons  = 0000 0000 0000 0000
+            //   |= A     = 0001 0000 0000 0000   (bit 12 on)
+            //   |= Up    = 0001 0000 0000 0001   (bit 0 on, bit 12 still on)
+            //
+            // buttons is re-created as 0 every frame so released buttons always go back to 0.
+            // If we reused it across frames, released buttons would stay stuck at 1 forever.
+            //
+            // Finally we write the entire ushort to the controller in ONE assignment
+            // and flush everything to the driver in ONE kernel call:
+            //   controller.ButtonState = buttons;  // all 15 buttons written at once
+            //   controller.SubmitReport();         // single kernel transition (was 21 separate calls before)
         }
 
 
@@ -646,21 +615,11 @@ namespace Magic_Gamepad
                     {
                         ScrollMouseFromMessage(message, 2);
                     }
-                    else if (message.StartsWith("p1"))
+                    else if (message.Length >= 2 && message[0] == 'p' && char.IsDigit(message[1]))
                     {
-                        EmulateGamepad(_xbox360Controller1, message.Substring(2));
-                    }
-                    else if (message.StartsWith("p2"))
-                    {
-                        EmulateGamepad(_xbox360Controller2, message.Substring(2));
-                    }
-                    else if (message.StartsWith("p3"))
-                    {
-                        EmulateGamepad(_xbox360Controller3, message.Substring(2));
-                    }
-                    else if (message.StartsWith("p4"))
-                    {
-                        EmulateGamepad(_xbox360Controller4, message.Substring(2));
+                        int playerIndex = message[1] - '1'; // '1'→0, '2'→1, '3'→2, '4'→3
+                        if (playerIndex >= 0 && playerIndex < _controllers.Length)
+                            EmulateGamepad(_controllers[playerIndex], message.Substring(2));
                     }
                     else
                     {
