@@ -256,21 +256,21 @@ namespace Magic_Gamepad
             }
         }
         //Use the below code for benchmarking
-        private long _lastArrivalTick = 0;
+        //private long _lastArrivalTick = 0;
 
         //Message Received is already running in a background thread so removed all thread setup.
         // no need of queue setup because driver communincation is faster than expected so removed it.
         private void MessageReceived(object sender, string message)
         {
-            long now = Stopwatch.GetTimestamp();
-            long prev = Interlocked.Exchange(ref _lastArrivalTick, now);
-
-            if (prev != 0)
-            {
-                double gapMs = (now - prev) * 1000.0 / Stopwatch.Frequency;
-                if (gapMs > 0)
-                    Debug.WriteLine($"[ARRIVAL GAP] {gapMs:F3}ms ({1000.0 / gapMs:F1} msg/sec)");
-            }
+            //Use the below code for benchmarking
+            // long now = Stopwatch.GetTimestamp();
+            // long prev = Interlocked.Exchange(ref _lastArrivalTick, now);
+            // if (prev != 0)
+            // {
+            //     double gapMs = (now - prev) * 1000.0 / Stopwatch.Frequency;
+            //     if (gapMs > 0)
+            //         Debug.WriteLine($"[ARRIVAL GAP] {gapMs:F3}ms ({1000.0 / gapMs:F1} msg/sec)");
+            // }
 
             ExecuteMsg(message);
         }
@@ -460,13 +460,13 @@ namespace Magic_Gamepad
         }
 
         //Use the below code for benchmarking
-        private long _totalMessages = 0;
-        private long _totalExecuteMs = 0;
-        private long _maxExecuteMs = 0;
+        // private long _totalMessages = 0;
+        // private long _totalExecuteMs = 0;
+        // private long _maxExecuteMs = 0;
         private void ExecuteMsg(string message)
         {
             //Use the below code for benchmarking
-            var sw = Stopwatch.StartNew();
+            // var sw = Stopwatch.StartNew();
             switch (message)
             {
                 case "enter_up":
@@ -607,24 +607,24 @@ namespace Magic_Gamepad
                     break;
             }
             //Use the below code for benchmarking.
-            sw.Stop();
-            long ms = sw.ElapsedMilliseconds;
-            long ticks = sw.ElapsedTicks;
+            // sw.Stop();
+            // long ms = sw.ElapsedMilliseconds;
+            // long ticks = sw.ElapsedTicks;
 
-            Interlocked.Increment(ref _totalMessages);
-            Interlocked.Add(ref _totalExecuteMs, ms);
+            // Interlocked.Increment(ref _totalMessages);
+            // Interlocked.Add(ref _totalExecuteMs, ms);
 
-            // track max without lock
-            long current = Interlocked.Read(ref _maxExecuteMs);
-            if (ticks > current)
-                Interlocked.Exchange(ref _maxExecuteMs, ticks);
+            // // track max without lock
+            // long current = Interlocked.Read(ref _maxExecuteMs);
+            // if (ticks > current)
+            //     Interlocked.Exchange(ref _maxExecuteMs, ticks);
 
-            if (_totalMessages % 100 == 0) // print every 100 messages
-            {
-                long count = _totalMessages;
-                double avg = (double)_totalExecuteMs / count;
-                Debug.WriteLine($"[BENCH] msgs={count} | avg={avg:F3}ms | max={_maxExecuteMs}ticks");
-            }
+            // if (_totalMessages % 100 == 0) // print every 100 messages
+            // {
+            //     long count = _totalMessages;
+            //     double avg = (double)_totalExecuteMs / count;
+            //     Debug.WriteLine($"[BENCH] msgs={count} | avg={avg:F3}ms | max={_maxExecuteMs}ticks");
+            // }
 
         }
         [DllImport("User32.dll")]
