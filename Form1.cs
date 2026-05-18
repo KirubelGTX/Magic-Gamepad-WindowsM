@@ -255,49 +255,24 @@ namespace Magic_Gamepad
                 Debug.WriteLine("No Bluetooth");
             }
         }
-        // Replaced ControllerQueue with ControllerState because queue holds previous messages and consume memory.
-        private class ControllerState
-        {
-            public volatile string LatestMessage;
-            public int IsProcessing = 0;
-        }
+        //Use the below code for benchmarking
+        private long _lastArrivalTick = 0;
 
-        private readonly ConcurrentDictionary<object, ControllerState> controllerStates = new ConcurrentDictionary<object, ControllerState>();
-
+        //Message Received is already running in a background thread so removed all thread setup.
+        // no need of queue setup because driver communincation is faster than expected so removed it.
         private void MessageReceived(object sender, string message)
         {
-            var state = controllerStates.GetOrAdd(sender, _ => new ControllerState());
+            long now = Stopwatch.GetTimestamp();
+            long prev = Interlocked.Exchange(ref _lastArrivalTick, now);
 
-            // overwrite old frame
-            state.LatestMessage = message;
-
-            // already processing?
-            if (Interlocked.CompareExchange(ref state.IsProcessing, 1, 0) != 0)
-                return;
-
-            Task.Run(() =>
+            if (prev != 0)
             {
-                while (true)
-                {
-                    var msg = state.LatestMessage;
+                double gapMs = (now - prev) * 1000.0 / Stopwatch.Frequency;
+                if (gapMs > 0)
+                    Debug.WriteLine($"[ARRIVAL GAP] {gapMs:F3}ms ({1000.0 / gapMs:F1} msg/sec)");
+            }
 
-                    // clear AFTER reading
-                    state.LatestMessage = null;
-
-                    if (msg != null)
-                        ExecuteMsg(msg);
-
-                    // check if new packet arrived while processing
-                    if (state.LatestMessage == null)
-                        break;
-                }
-
-                Interlocked.Exchange(ref state.IsProcessing, 0);
-
-                // race protection
-                if (state.LatestMessage != null)
-                    MessageReceived(sender, state.LatestMessage);
-            });
+            ExecuteMsg(message);
         }
         private void Form1_Load(object sender, EventArgs e)
         {
@@ -484,10 +459,14 @@ namespace Magic_Gamepad
             //   controller.SubmitReport();         // single kernel transition (was 21 separate calls before)
         }
 
-
-
+        //Use the below code for benchmarking
+        private long _totalMessages = 0;
+        private long _totalExecuteMs = 0;
+        private long _maxExecuteMs = 0;
         private void ExecuteMsg(string message)
         {
+            //Use the below code for benchmarking
+            var sw = Stopwatch.StartNew();
             switch (message)
             {
                 case "enter_up":
@@ -627,6 +606,25 @@ namespace Magic_Gamepad
                     }
                     break;
             }
+            //Use the below code for benchmarking.
+            sw.Stop();
+            long ms = sw.ElapsedMilliseconds;
+            long ticks = sw.ElapsedTicks;
+
+            Interlocked.Increment(ref _totalMessages);
+            Interlocked.Add(ref _totalExecuteMs, ms);
+
+            // track max without lock
+            long current = Interlocked.Read(ref _maxExecuteMs);
+            if (ticks > current)
+                Interlocked.Exchange(ref _maxExecuteMs, ticks);
+
+            if (_totalMessages % 100 == 0) // print every 100 messages
+            {
+                long count = _totalMessages;
+                double avg = (double)_totalExecuteMs / count;
+                Debug.WriteLine($"[BENCH] msgs={count} | avg={avg:F3}ms | max={_maxExecuteMs}ticks");
+            }
 
         }
         [DllImport("User32.dll")]
@@ -693,12 +691,12 @@ namespace Magic_Gamepad
 
         private bool IsXYFormat(string message)
         {
-            return Regex.IsMatch(message, @"^\s*-?\d+\s*,\s*-?\d+\s*$");
+            return Regex.IsMatch(message, @"^\s*-?\d+\s*,\s*-?\d+\s*$", RegexOptions.Compiled);
         }
 
         private bool IsScrollFormat(string message)
         {
-            return Regex.IsMatch(message, @"^[hv],\s*-?\d+\s*$");
+            return Regex.IsMatch(message, @"^[hv],\s*-?\d+\s*$", RegexOptions.Compiled);
         }
     }
 
