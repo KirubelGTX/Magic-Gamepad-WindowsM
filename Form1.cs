@@ -71,8 +71,6 @@ namespace Magic_Gamepad
             }
             // Dispose ViGEm client and controllers
             DisposeViGEm();
-
-            // Dispose InputSimulator
         }
 
         private void DisposeViGEm()
@@ -189,16 +187,14 @@ namespace Magic_Gamepad
         {
             try
             {
-
                 _client = new ViGEmClient();
 
                 for (int i = 0; i < 4; i++)
                 {
                     _controllers[i] = _client.CreateXbox360Controller();
                     _controllers[i].AutoSubmitReport = false;
-                    TryConnectController(_controllers[i], $"Player {i + 1}");
+                    TryConnectController(i, $"Player {i + 1}");
                 }
-
             }
             catch (VigemBusNotFoundException)
             {
@@ -208,38 +204,71 @@ namespace Magic_Gamepad
                 Environment.Exit(0);
             }
         }
-        private void TryConnectController(IXbox360Controller controller, string playerName)
+        private void TryConnectController(int index, string playerName)
         {
             int retryCount = 0;
             const int maxRetries = 3;
-            bool connected = false;
 
-            while (!connected && retryCount < maxRetries)
+            while (retryCount < maxRetries)
             {
                 try
                 {
-                    controller.Connect();
-                    Debug.WriteLine($"{playerName} controller connected.");
-                    connected = true;
+                    _controllers[index].Connect();
+                    Debug.WriteLine($"{playerName} controller connected. controller: {index}");
+                    return; // success
                 }
                 catch (Win32Exception ex)
                 {
+                    //The below if block is the solution for Win32Exception that occurs randomly
+                    //because it connects successfully despite throwing
+                    //used Thread based vigemClient in InitializeControllers method for triggering the exception faster
+                    /*
+                    Thread vigemThread = new Thread(() =>
+                    {
+                        try
+                        {
+                            _client = new ViGEmClient();
+                        }
+                        catch (VigemBusNotFoundException)
+                        {
+                            MessageBox.Show("ViGEmBus not found. Please reinstall the application or ViGEmBus driver and restart.",
+                                "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            Environment.Exit(0);
+                        }
+                    });
+                    vigemThread.Priority = ThreadPriority.AboveNormal;
+                    vigemThread.IsBackground = true;
+                    vigemThread.Start();
+                    vigemThread.Join();
+                    */
+                    //used the above code instead of _client = new ViGEmClient(); for triggering the exception faster.
+                    if (ex.NativeErrorCode == 0)
+                    {
+                        // Driver connected successfully despite throwing
+                        Debug.WriteLine($"{playerName} connected (code 0 quirk). controller: {index}");
+                        return;
+                    }
+
                     retryCount++;
-                    Debug.WriteLine($"Win32 exception occurred: {ex.Message}. Retrying ({retryCount}/{maxRetries})...");
-                    Thread.Sleep(1000); // Optional: wait for a second before retrying
-                    //controller.Disconnect();
+                    Debug.WriteLine($"Win32 error {ex.NativeErrorCode}: {ex.Message}. Retrying ({retryCount}/{maxRetries})...");
+
+                    // Discard the potentially ghost-creating object entirely
+                    try { _controllers[index].Disconnect(); } catch { }
+
+                    // Recreate fresh — new object = new registration = no ghost carryover
+                    _controllers[index] = _client.CreateXbox360Controller();
+                    _controllers[index].AutoSubmitReport = false;
+
+                    Thread.Sleep(1000);
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"An unexpected error occurred while connecting {playerName} controller: {ex.Message}");
-                    break;
+                    Debug.WriteLine($"Unexpected error connecting {playerName}: {ex.Message}");
+                    return;
                 }
             }
 
-            if (!connected)
-            {
-                Debug.WriteLine($"Failed to connect {playerName} controller after {maxRetries} attempts.");
-            }
+            Debug.WriteLine($"Failed to connect {playerName} after {maxRetries} attempts.");
         }
 
         private void InitializeBtServer()
