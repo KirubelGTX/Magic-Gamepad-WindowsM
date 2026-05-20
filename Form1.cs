@@ -1,18 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Data;
 using System.Diagnostics;
-using System.Drawing;
-using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Exceptions;
@@ -20,11 +14,7 @@ using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
 using WebSocketSharp;
 using WebSocketSharp.Server;
-using WindowsInput;
-using WindowsInput.Native;
 using System.Management;
-using System.Windows.Forms;
-using System.Collections.Concurrent;
 
 namespace Magic_Gamepad
 {
@@ -37,7 +27,7 @@ namespace Magic_Gamepad
         private BluetoothServer bluetoothServer;
         private int port = 8765;
         private int upd_port = 8766;
-        private InputSimulator _inputSimulator;
+        private KeyboardMouseHelper _keyboardMouseHelper;
         private static readonly Regex messagePattern = new Regex(@"Lstick: (-?\d+), (-?\d+) \| Rstick: (-?\d+), (-?\d+)\s*\|\s*Buttons:\s*\[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\]", RegexOptions.Compiled);
         public static readonly object usersLock = new object();
         public static HashSet<string> connectedUsers = new HashSet<string>();
@@ -45,7 +35,7 @@ namespace Magic_Gamepad
         {
             InitializeComponent();
             InitializeControllers();
-            _inputSimulator = new InputSimulator();
+            _keyboardMouseHelper = new KeyboardMouseHelper();
             NetworkChange.NetworkAddressChanged += NetworkChange_NetworkAddressChanged;
             this.FormClosing += Form1_FormClosing;
         }
@@ -129,7 +119,7 @@ namespace Magic_Gamepad
                 udpServer = new UdpServer(upd_port);
                 udpServer.MessageReceived += MessageReceived;
                 _server = new WebSocketServer(System.Net.IPAddress.Any, port);
-                _server.AddWebSocketService("/", () => new MediaControllerBehavior(this.labelStatus));
+                _server.AddWebSocketService("/", () => new MagicGamepad(this.labelStatus));
                 try
                 {
                     _server.Start();
@@ -193,7 +183,23 @@ namespace Magic_Gamepad
                 {
                     _controllers[i] = _client.CreateXbox360Controller();
                     _controllers[i].AutoSubmitReport = false;
-                    TryConnectController(i, $"Player {i + 1}");
+                    TryConnectController(i);
+                }
+                // After all 4 connect, verify slots
+                for (int i = 0; i < 4; i++)
+                {
+                    try
+                    {
+                        int slot = _controllers[i].UserIndex;
+                        if (slot != i)
+                        {
+                            Debug.WriteLine($"Slot mismatch: Player {i + 1} in slot {slot}. Ghost present. Restart app.");
+                            MessageBox.Show($"Controller slot assignment issue detected. Please restart the app.",
+                                "Warning", MessageBoxButtons.OK, MessageBoxIcon.None);
+                            break;
+                        }
+                    }
+                    catch { } // UserIndex not available means not connected
                 }
             }
             catch (VigemBusNotFoundException)
@@ -204,7 +210,7 @@ namespace Magic_Gamepad
                 Environment.Exit(0);
             }
         }
-        private void TryConnectController(int index, string playerName)
+        private void TryConnectController(int index)
         {
             int retryCount = 0;
             const int maxRetries = 3;
@@ -214,7 +220,7 @@ namespace Magic_Gamepad
                 try
                 {
                     _controllers[index].Connect();
-                    Debug.WriteLine($"{playerName} controller connected. controller: {index}");
+                    Debug.WriteLine($"controller {index} connected.");
                     return; // success
                 }
                 catch (Win32Exception ex)
@@ -245,30 +251,30 @@ namespace Magic_Gamepad
                     if (ex.NativeErrorCode == 0)
                     {
                         // Driver connected successfully despite throwing
-                        Debug.WriteLine($"{playerName} connected (code 0 quirk). controller: {index}");
+                        Debug.WriteLine($"controller: {index} connected (code 0 quirk).");
                         return;
                     }
-
+                    //The above solution mostly fixed it but rarely i got "Win32 error 1008: An attempt was made to reference a token that does not exist. "
+                    //but can't trigger it mannualy even when using a threaded approach.
                     retryCount++;
-                    Debug.WriteLine($"Win32 error {ex.NativeErrorCode}: {ex.Message}. Retrying ({retryCount}/{maxRetries})...");
+                    Debug.WriteLine($"Win32 error {ex.NativeErrorCode}: {ex.Message}. Retrying ({retryCount}/{maxRetries})... controller: {index}");
 
                     // Discard the potentially ghost-creating object entirely
-                    try { _controllers[index].Disconnect(); } catch { }
-
+                    try { _controllers[index].Disconnect(); } 
+                    catch(Exception dex) { Debug.WriteLine($"Disconnect failed: {dex} | controller: {index}");  }
+                    Thread.Sleep(1000);
                     // Recreate fresh — new object = new registration = no ghost carryover
                     _controllers[index] = _client.CreateXbox360Controller();
                     _controllers[index].AutoSubmitReport = false;
-
-                    Thread.Sleep(1000);
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"Unexpected error connecting {playerName}: {ex.Message}");
+                    Debug.WriteLine($"Unexpected error connecting controller: {index}: {ex.Message}");
                     return;
                 }
             }
 
-            Debug.WriteLine($"Failed to connect {playerName} after {maxRetries} attempts.");
+            Debug.WriteLine($"Failed to connect controller: {index} after {maxRetries} attempts.");
         }
 
         private void InitializeBtServer()
@@ -357,49 +363,6 @@ namespace Magic_Gamepad
             // Reset button states
             controller.ButtonState = 0;
             controller.SubmitReport();
-        }
-        public static VirtualKeyCode CharToVKey(char character)
-        {
-            switch (char.ToUpper(character))
-            {
-                case 'A': return VirtualKeyCode.VK_A;
-                case 'B': return VirtualKeyCode.VK_B;
-                case 'C': return VirtualKeyCode.VK_C;
-                case 'D': return VirtualKeyCode.VK_D;
-                case 'E': return VirtualKeyCode.VK_E;
-                case 'F': return VirtualKeyCode.VK_F;
-                case 'G': return VirtualKeyCode.VK_G;
-                case 'H': return VirtualKeyCode.VK_H;
-                case 'I': return VirtualKeyCode.VK_I;
-                case 'J': return VirtualKeyCode.VK_J;
-                case 'K': return VirtualKeyCode.VK_K;
-                case 'L': return VirtualKeyCode.VK_L;
-                case 'M': return VirtualKeyCode.VK_M;
-                case 'N': return VirtualKeyCode.VK_N;
-                case 'O': return VirtualKeyCode.VK_O;
-                case 'P': return VirtualKeyCode.VK_P;
-                case 'Q': return VirtualKeyCode.VK_Q;
-                case 'R': return VirtualKeyCode.VK_R;
-                case 'S': return VirtualKeyCode.VK_S;
-                case 'T': return VirtualKeyCode.VK_T;
-                case 'U': return VirtualKeyCode.VK_U;
-                case 'V': return VirtualKeyCode.VK_V;
-                case 'W': return VirtualKeyCode.VK_W;
-                case 'X': return VirtualKeyCode.VK_X;
-                case 'Y': return VirtualKeyCode.VK_Y;
-                case 'Z': return VirtualKeyCode.VK_Z;
-                case '0': return VirtualKeyCode.VK_0;
-                case '1': return VirtualKeyCode.VK_1;
-                case '2': return VirtualKeyCode.VK_2;
-                case '3': return VirtualKeyCode.VK_3;
-                case '4': return VirtualKeyCode.VK_4;
-                case '5': return VirtualKeyCode.VK_5;
-                case '6': return VirtualKeyCode.VK_6;
-                case '7': return VirtualKeyCode.VK_7;
-                case '8': return VirtualKeyCode.VK_8;
-                case '9': return VirtualKeyCode.VK_9;
-                default: throw new ArgumentException("Character not supported");
-            }
         }
         private void EmulateGamepad(IXbox360Controller controller, string input)
         {
@@ -496,144 +459,33 @@ namespace Magic_Gamepad
         {
             //Use the below code for benchmarking
             // var sw = Stopwatch.StartNew();
-            switch (message)
+            if (_keyboardMouseHelper._commands.TryGetValue(message, out var command))
             {
-                case "enter_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.RETURN);
-                    break;
-                case "enter_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.RETURN);
-                    break;
-                case "tab_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.TAB);
-                    break;
-                case "tab_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.TAB);
-                    break;
-                case "left_arrow_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.LEFT);
-                    break;
-                case "left_arrow_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.LEFT);
-                    break;
-                case "right_arrow_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.RIGHT);
-                    break;
-                case "right_arrow_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.RIGHT);
-                    break;
-                case "backspace_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.BACK);
-                    break;
-                case "backspace_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.BACK);
-                    break;
-                case "ctrl_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.CONTROL);
-                    break;
-                case "ctrl_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.CONTROL);
-                    break;
-                case "alt_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.LMENU); // MENU is the VirtualKeyCode for Alt
-                    break;
-                case "alt_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.LMENU);
-                    break;
-                case "delete_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.DELETE);
-                    break;
-                case "delete_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.DELETE);
-                    break;
-                case "win_up":
-                    _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.LWIN);
-                    break;
-                case "win_down":
-                    _inputSimulator.Keyboard.KeyDown(VirtualKeyCode.LWIN);
-                    break;
-                case "down":
-                    _inputSimulator.Keyboard.KeyPress(VirtualKeyCode.VOLUME_DOWN);
-                    break;
-                case "up":
-                    _inputSimulator.Keyboard.KeyPress(VirtualKeyCode.VOLUME_UP);
-                    break;
-                case "play":
-                    _inputSimulator.Keyboard.KeyPress(VirtualKeyCode.MEDIA_PLAY_PAUSE);
-                    break;
-                case "lmb":
-                    _inputSimulator.Mouse.LeftButtonClick();
-                    break;
-                case "rmb":
-                    _inputSimulator.Mouse.RightButtonClick();
-                    break;
-                case "mousedown":
-                    _inputSimulator.Mouse.LeftButtonDown();
-                    break;
-                case "mouseup":
-                    _inputSimulator.Mouse.LeftButtonUp();
-                    break;
-                case "mmb":
-                    // Simulate middle mouse button down
-                    mouse_event(0x0020, 0, 0, 0, UIntPtr.Zero);
+                command();
+            }
+            else if (message.StartsWith("k3y"))
+            {
+                string textToType = message.Substring(3);
 
-                    // Simulate middle mouse button up
-                    mouse_event(0x0040, 0, 0, 0, UIntPtr.Zero);
-                    break;
-                default:
-                    if (message.StartsWith("k3y"))
-                    {
-                        string textToType = message.Substring(3);
-
-                        // Check if there is any content to type
-                        if (!string.IsNullOrEmpty(textToType))
-                        {
-                            string[] lines = textToType.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
-
-                            foreach (string line in lines)
-                            {
-                                Debug.WriteLine("(" + line.Trim() + ")");
-                                if (line.Length > 1 || (line.Length == 1 && char.IsUpper(line[0])))
-                                {
-                                    // Simulate typing each line
-                                    _inputSimulator.Keyboard.TextEntry(line.Trim());
-                                }
-                                else
-                                {
-                                    _inputSimulator.Keyboard.KeyPress(CharToVKey(line[0]));
-                                }
-
-                                if (lines.Length > 1)
-                                {
-                                    // Simulate pressing Enter (new line)
-                                    _inputSimulator.Keyboard.KeyPress(VirtualKeyCode.RETURN);
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Debug.WriteLine("No valid content to type.");
-                        }
-                    }
-                    else if (IsXYFormat(message))
-                    {
-                        ReadMouseMessage(message);
-                    }
-                    else if (IsScrollFormat(message))
-                    {
-                        ScrollMouseFromMessage(message, 2);
-                    }
-                    else if (message.Length >= 2 && message[0] == 'p' && char.IsDigit(message[1]))
-                    {
-                        int playerIndex = message[1] - '1'; // '1'→0, '2'→1, '3'→2, '4'→3
-                        if (playerIndex >= 0 && playerIndex < _controllers.Length)
-                            EmulateGamepad(_controllers[playerIndex], message.Substring(2));
-                    }
-                    else
-                    {
-                        Debug.WriteLine(message);
-                    }
-                    break;
+                _keyboardMouseHelper.HandleKeyboardTextInput(textToType);
+            }
+            else if (IsXYFormat(message))
+            {
+                _keyboardMouseHelper.MoveMouse(message);
+            }
+            else if (IsScrollFormat(message))
+            {
+                _keyboardMouseHelper.ScrollMouseFromMessage(message, 2);
+            }
+            else if (message.Length >= 2 && message[0] == 'p' && char.IsDigit(message[1]))
+            {
+                int playerIndex = message[1] - '1'; // '1'→0, '2'→1, '3'→2, '4'→3
+                if (playerIndex >= 0 && playerIndex < _controllers.Length)
+                    EmulateGamepad(_controllers[playerIndex], message.Substring(2));
+            }
+            else
+            {
+                Debug.WriteLine(message);
             }
             //Use the below code for benchmarking.
             // sw.Stop();
@@ -656,85 +508,21 @@ namespace Magic_Gamepad
             // }
 
         }
-        [DllImport("User32.dll")]
-        private static extern bool SetCursorPos(int X, int Y);
 
-        [DllImport("user32.dll")]
-        internal static extern bool GetCursorPos(ref Win32Point pt);
+        private static readonly Regex xyRegex = new Regex(@"^\s*-?\d+\s*,\s*-?\d+\s*$", RegexOptions.Compiled);
+        private static readonly Regex scrollRegex = new Regex(@"^[hv],\s*-?\d+\s*$", RegexOptions.Compiled);
 
-        // Import necessary Windows API functions
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
-
-        public struct Win32Point
-        {
-            public int X;
-            public int Y;
-        }
-
-        public static Point GetMousePosition()
-        {
-            var w32Mouse = new Win32Point();
-            GetCursorPos(ref w32Mouse);
-
-            return new Point(w32Mouse.X, w32Mouse.Y);
-        }
-        void moveRelatively(int relativeX, int relativeY, float sensitivity)
-        {
-            Point mousePosition = GetMousePosition();
-            double curX = mousePosition.X;
-            double curY = mousePosition.Y;
-            int moveX = (int)(curX + (/*ratio*/sensitivity * relativeX));
-            int moveY = (int)(curY + (/*ratio*/sensitivity * relativeY));
-            moveX = moveX < 0 ? 0 : moveX;
-            moveY = moveY < 0 ? 0 : moveY;
-            SetCursorPos(moveX, moveY);
-        }
-        private void ReadMouseMessage(string message)
-        {
-            var parts = message.Split(',');
-
-            if (parts.Length < 2)
-                return;
-
-            int x = int.Parse(parts[0].Trim());
-            int y = int.Parse(parts[1].Trim());
-
-            moveRelatively(x, y, 2);
-        }
-
-        private void ScrollMouseFromMessage(string message, int speed)
-        {
-            var parts = message.Split(',');
-            int amount = int.Parse(parts[1].Trim()) * speed;
-
-            if (parts[0] == "v")
-            {
-                _inputSimulator.Mouse.VerticalScroll(amount / 9);
-            }
-            else if (parts[0] == "h")
-            {
-                _inputSimulator.Mouse.HorizontalScroll(amount / 9);
-            }
-        }
-
-        private bool IsXYFormat(string message)
-        {
-            return Regex.IsMatch(message, @"^\s*-?\d+\s*,\s*-?\d+\s*$", RegexOptions.Compiled);
-        }
-
-        private bool IsScrollFormat(string message)
-        {
-            return Regex.IsMatch(message, @"^[hv],\s*-?\d+\s*$", RegexOptions.Compiled);
-        }
+        // in the previous functions it compiles regex all times now it is compiled only once then check for match only
+        private bool IsXYFormat(string message) => xyRegex.IsMatch(message);
+        private bool IsScrollFormat(string message) => scrollRegex.IsMatch(message);
     }
 
-    internal class MediaControllerBehavior : WebSocketBehavior
+    internal class MagicGamepad : WebSocketBehavior
     {
         private Label _label;
         private string _userKey;// each user will have seperate user key since it is not static and new object is created for each connection.
 
-        public MediaControllerBehavior(Label label)
+        public MagicGamepad(Label label)
         {
             _label = label;
         }
