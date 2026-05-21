@@ -1,20 +1,21 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows.Forms;
-using Nefarius.ViGEm.Client;
+﻿using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Exceptions;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Management;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
 using WebSocketSharp;
 using WebSocketSharp.Server;
-using System.Management;
 
 namespace Magic_Gamepad
 {
@@ -31,6 +32,15 @@ namespace Magic_Gamepad
         private static readonly Regex messagePattern = new Regex(@"Lstick: (-?\d+), (-?\d+) \| Rstick: (-?\d+), (-?\d+)\s*\|\s*Buttons:\s*\[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\]", RegexOptions.Compiled);
         public static readonly object usersLock = new object();
         public static HashSet<string> connectedUsers = new HashSet<string>();
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(
+        IntPtr hwnd,
+        int attr,
+        ref int attrValue,
+        int attrSize);
+
+
         public Form1()
         {
             InitializeComponent();
@@ -38,6 +48,35 @@ namespace Magic_Gamepad
             _keyboardMouseHelper = new KeyboardMouseHelper();
             NetworkChange.NetworkAddressChanged += NetworkChange_NetworkAddressChanged;
             this.FormClosing += Form1_FormClosing;
+        }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+
+            TryEnableDarkTitleBar();
+        }
+        private void TryEnableDarkTitleBar()
+        {
+            
+                IntPtr handle = this.Handle;
+
+                int useDarkMode = 1;
+
+                int result = DwmSetWindowAttribute(
+                    handle,
+                    20,
+                    ref useDarkMode,
+                    sizeof(int));
+
+                if (result != 0)
+                {
+                    DwmSetWindowAttribute(
+                        handle,
+                        19,
+                        ref useDarkMode,
+                        sizeof(int));
+                }
+            
         }
         private void Form1_FormClosing(object sender, FormClosingEventArgs e)
         {
@@ -119,7 +158,7 @@ namespace Magic_Gamepad
                 udpServer = new UdpServer(upd_port);
                 udpServer.MessageReceived += MessageReceived;
                 _server = new WebSocketServer(System.Net.IPAddress.Any, port);
-                _server.AddWebSocketService("/", () => new MagicGamepad(this.labelStatus));
+                _server.AddWebSocketService("/", () => new MagicGamepad(this.labelStatus, this.labelStatusSub));
                 try
                 {
                     _server.Start();
@@ -194,8 +233,9 @@ namespace Magic_Gamepad
                         if (slot != i)
                         {
                             Debug.WriteLine($"Slot mismatch: Player {i + 1} in slot {slot}. Ghost present. Restart app.");
-                            MessageBox.Show($"Controller slot assignment issue detected. Please restart the app.",
-                                "Warning", MessageBoxButtons.OK, MessageBoxIcon.None);
+                            /*MessageBox.Show($"Controller slot assignment issue detected. Please restart the app.",
+                                "Warning", MessageBoxButtons.OK, MessageBoxIcon.None);*/
+                            this.labelControllerIssue.Visible = true;
                             break;
                         }
                     }
@@ -281,7 +321,7 @@ namespace Magic_Gamepad
         {
             try
             {
-                bluetoothServer = new BluetoothServer(this.labelStatus);
+                bluetoothServer = new BluetoothServer(this.labelStatus, this.labelStatusSub);
                 bluetoothServer.MessageReceived += MessageReceived;
                 bluetoothServer.Start();
             }
@@ -520,11 +560,13 @@ namespace Magic_Gamepad
     internal class MagicGamepad : WebSocketBehavior
     {
         private Label _label;
+        private Label _labelSub;
         private string _userKey;// each user will have seperate user key since it is not static and new object is created for each connection.
 
-        public MagicGamepad(Label label)
+        public MagicGamepad(Label label, Label labelSub)
         {
             _label = label;
+            _labelSub = labelSub;
         }
 
         protected override void OnOpen()
@@ -537,6 +579,7 @@ namespace Magic_Gamepad
             }
 
             _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.connectedUsers.Count})"));
+            _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
         }
 
         protected override void OnClose(CloseEventArgs e)
@@ -554,6 +597,7 @@ namespace Magic_Gamepad
             {
                 _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
             }));
+            _labelSub.Invoke(new Action(() => _labelSub.Text = Form1.connectedUsers.Count == 0 ? "Waiting for a device to connect...":""));
             Form1.ResetControllers();
         }
     }

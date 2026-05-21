@@ -20,12 +20,14 @@ namespace Magic_Gamepad
         private bool _isRunning;
         private Thread _acceptThread;
         private Label _label;
+        private Label _labelSub;
         private Dictionary<BluetoothClient, string> _clientKeys = new Dictionary<BluetoothClient, string>();
         public event EventHandler<string> MessageReceived;
 
-        public BluetoothServer(Label label)
+        public BluetoothServer(Label label, Label labelSub)
         {
             _label = label;
+            _labelSub = labelSub;
         }
 
         public void Start()
@@ -72,6 +74,7 @@ namespace Magic_Gamepad
             {
                 Form1.connectedUsers.Clear();
                 _label?.Invoke(new Action(() => _label.Text = "Disconnected"));
+                _labelSub?.Invoke(new Action(() => _labelSub.Text = "Waiting for a device to connect..."));
             }
         }
         private void ReceiveMessages()
@@ -90,6 +93,7 @@ namespace Magic_Gamepad
                     {
                         Form1.connectedUsers.Add(clientKey);
                         _label?.Invoke(new Action(() => _label.Text = $"Connected ({Form1.connectedUsers.Count})"));
+                        _labelSub?.Invoke(new Action(() => _labelSub.Text = ""));
                     }
 
                     _clients.Add(client);
@@ -118,10 +122,12 @@ namespace Magic_Gamepad
                 if (Form1.connectedUsers.Count == 0)
                 {
                     _label?.Invoke(new Action(() => _label.Text = "Disconnected"));
+                    _labelSub?.Invoke(new Action(() => _labelSub.Text = "Waiting for a device to connect..."));
                 }
                 else
                 {
                     _label?.Invoke(new Action(() => _label.Text = $"Connected ({Form1.connectedUsers.Count})"));
+                    _labelSub?.Invoke(new Action(() => _labelSub.Text = ""));
                 }
             }
 

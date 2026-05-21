@@ -78,6 +78,13 @@ namespace Magic_Gamepad
 
                 ["mousedown"] = () => _inputSimulator.Mouse.LeftButtonDown(),
                 ["mouseup"] = () => _inputSimulator.Mouse.LeftButtonUp(),
+
+                ["rmb_down"] = () => _inputSimulator.Mouse.RightButtonDown(),
+                ["rmb_up"] = () => _inputSimulator.Mouse.RightButtonUp(),
+
+                ["mmb_down"] = () => mouse_event(0x0020, 0, 0, 0, UIntPtr.Zero),
+                ["mmb_up"] = () => mouse_event(0x0040, 0, 0, 0, UIntPtr.Zero),
+
                 ["lmb"] = () => _inputSimulator.Mouse.LeftButtonClick(),
                 ["rmb"] = () => _inputSimulator.Mouse.RightButtonClick(),
                 ["mmb"] = () =>
