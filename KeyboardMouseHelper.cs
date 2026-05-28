@@ -173,18 +173,38 @@ namespace Magic_Gamepad
                 Debug.WriteLine("No valid content to type.");
             }
         }
-        public void ScrollMouseFromMessage(string message, int speed)
+
+        private float _scrollAccV = 0f;
+        private float _scrollAccH = 0f;
+        private int _speed = 1;
+        private const float ScrollDivisor = 9f;
+        public void ScrollMouseFromMessage(string message)
         {
             var parts = message.Split(',');
-            int amount = int.Parse(parts[1].Trim()) * speed;
+            if (parts.Length < 2) return;
+            if (!int.TryParse(parts[1].Trim(), out int raw)) return;
+
+            float amount = raw * _speed / ScrollDivisor;
 
             if (parts[0] == "v")
             {
-                _inputSimulator.Mouse.VerticalScroll(amount / 9);
+                _scrollAccV += amount;
+                int steps = (int)_scrollAccV;
+                if (steps != 0)
+                {
+                    _inputSimulator.Mouse.VerticalScroll(steps);
+                    _scrollAccV -= steps;
+                }
             }
             else if (parts[0] == "h")
             {
-                _inputSimulator.Mouse.HorizontalScroll(amount / 9);
+                _scrollAccH += amount;
+                int steps = (int)_scrollAccH;
+                if (steps != 0)
+                {
+                    _inputSimulator.Mouse.HorizontalScroll(steps);
+                    _scrollAccH -= steps;
+                }
             }
         }
         public void MoveMouse(string message)

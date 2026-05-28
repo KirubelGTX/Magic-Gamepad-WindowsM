@@ -515,7 +515,7 @@ namespace Magic_Gamepad
             }
             else if (IsScrollFormat(message))
             {
-                _keyboardMouseHelper.ScrollMouseFromMessage(message, 2);
+                _keyboardMouseHelper.ScrollMouseFromMessage(message);
             }
             else if (message.Length >= 2 && message[0] == 'p' && char.IsDigit(message[1]))
             {
