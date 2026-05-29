@@ -158,6 +158,7 @@ namespace Magic_Gamepad
                 udpServer = new UdpServer(upd_port);
                 udpServer.MessageReceived += MessageReceived;
                 _server = new WebSocketServer(System.Net.IPAddress.Any, port);
+                _server.KeepClean = false;
                 _server.AddWebSocketService("/", () => new MagicGamepad(this.labelStatus, this.labelStatusSub));
                 try
                 {
