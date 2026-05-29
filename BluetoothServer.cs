@@ -144,7 +144,7 @@ namespace Magic_Gamepad
                 try { client.Close(); } catch { }
                 _clients.Remove(client);
             }
-            Form1.ResetControllers();
+            Form1.ResetControllersAndKeys();
         }
 
         private void HandleClient(BluetoothClient client)

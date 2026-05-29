@@ -28,7 +28,7 @@ namespace Magic_Gamepad
         private BluetoothServer bluetoothServer;
         private int port = 8765;
         private int upd_port = 8766;
-        private KeyboardMouseHelper _keyboardMouseHelper;
+        private static KeyboardMouseHelper _keyboardMouseHelper;
         private static readonly Regex messagePattern = new Regex(@"Lstick: (-?\d+), (-?\d+) \| Rstick: (-?\d+), (-?\d+)\s*\|\s*Buttons:\s*\[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\]", RegexOptions.Compiled);
         public static readonly object usersLock = new object();
         public static HashSet<string> connectedUsers = new HashSet<string>();
@@ -387,11 +387,14 @@ namespace Magic_Gamepad
                 Debug.WriteLine("Bt disabled");
             }
         }
-        public static void ResetControllers()
+        public static void ResetControllersAndKeys()
         {
             foreach (var controller in _controllers)
                 ResetController(controller);
+
+            _keyboardMouseHelper.releaseKeys();
         }
+
         private static void ResetController(IXbox360Controller controller)
         {
             controller.LeftThumbX = 0;
@@ -599,7 +602,7 @@ namespace Magic_Gamepad
                 _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
             }));
             _labelSub.Invoke(new Action(() => _labelSub.Text = Form1.connectedUsers.Count == 0 ? "Waiting for a device to connect...":""));
-            Form1.ResetControllers();
+            Form1.ResetControllersAndKeys();
         }
     }
 

@@ -97,7 +97,31 @@ namespace Magic_Gamepad
                 },
             };
         }
+        public void releaseKeys()
+        {
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.RETURN);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.TAB);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.UP);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.DOWN);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.LEFT);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.RIGHT);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.BACK);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.CONTROL);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.LMENU);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.DELETE);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.LWIN);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.ESCAPE);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.HOME);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.END);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.PRIOR);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.NEXT);
+            _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.SHIFT);
 
+            // Release mouse buttons
+            _inputSimulator.Mouse.LeftButtonUp();
+            _inputSimulator.Mouse.RightButtonUp();
+            mouse_event(0x0040, 0, 0, 0, UIntPtr.Zero); // MMB up
+        }
         private VirtualKeyCode CharToVKey(char character)
         {
             switch (char.ToUpper(character))
