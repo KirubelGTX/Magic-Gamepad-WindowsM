@@ -1,4 +1,5 @@
-﻿using Nefarius.ViGEm.Client;
+﻿using AutoUpdaterDotNET;
+using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Exceptions;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
@@ -48,6 +49,12 @@ namespace Magic_Gamepad
             _keyboardMouseHelper = new KeyboardMouseHelper();
             NetworkChange.NetworkAddressChanged += NetworkChange_NetworkAddressChanged;
             this.FormClosing += Form1_FormClosing;
+            this.Shown += Form1_Shown;
+        }
+        private void Form1_Shown(object sender, EventArgs e)
+        {
+            AutoUpdater.ShowSkipButton = false;
+            AutoUpdater.Start("https://technosaurus8.github.io/MagicGamepad/update.xml");
         }
         protected override void OnHandleCreated(EventArgs e)
         {
