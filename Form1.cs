@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -166,7 +167,7 @@ namespace Magic_Gamepad
                 udpServer.MessageReceived += MessageReceived;
                 _server = new WebSocketServer(System.Net.IPAddress.Any, port);
                 _server.KeepClean = false;
-                _server.AddWebSocketService("/", () => new MagicGamepad(this.labelStatus, this.labelStatusSub));
+                _server.AddWebSocketService("/", () => new MagicGamepad(this.labelStatus, this.labelStatusSub, this));
                 try
                 {
                     _server.Start();
@@ -354,8 +355,10 @@ namespace Magic_Gamepad
             //     if (gapMs > 0)
             //         Debug.WriteLine($"[ARRIVAL GAP] {gapMs:F3}ms ({1000.0 / gapMs:F1} msg/sec)");
             // }
-
-            ExecuteMsg(message);
+            if (sender.GetType() == typeof(BluetoothServer) || connectedUsers.Contains((string)sender))
+            {
+                ExecuteMsg(message);
+            }
         }
         private void Form1_Load(object sender, EventArgs e)
         {
@@ -372,6 +375,54 @@ namespace Magic_Gamepad
             InitializeBtServer();
             InitializeWebSocketServerWithUdp();
 
+        }
+        public bool ShowApprovalDialog(string deviceName)
+        {
+            using (var form = new Form
+            {
+                Text = "New Connection",
+                Size = new Size(320, 160),
+                StartPosition = FormStartPosition.CenterScreen,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                TopMost = true
+            })
+            {
+                var label = new Label
+                {
+                    Text = $"\"{deviceName}\" wants to connect",
+                    Dock = DockStyle.Fill,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Padding = new Padding(10)
+                };
+
+                var btnAllow = new Button
+                {
+                    Text = "Allow",
+                    DialogResult = DialogResult.Yes,
+                    Dock = DockStyle.Bottom,
+                    Height = 36
+                };
+
+                var btnDeny = new Button
+                {
+                    Text = "Deny",
+                    DialogResult = DialogResult.No,
+                    Dock = DockStyle.Bottom,
+                    Height = 36
+                };
+
+                form.Controls.AddRange(new Control[] { label, btnAllow, btnDeny });
+                form.AcceptButton = btnAllow;
+                form.CancelButton = btnDeny;
+
+                var timer = new System.Windows.Forms.Timer { Interval = 30000 };
+                timer.Tick += (s, e) => { timer.Stop(); form.DialogResult = DialogResult.No; };
+                timer.Start();
+
+                return form.ShowDialog() == DialogResult.Yes;
+            }
         }
         private void BluetoothStatusChanged(object sender, EventArrivedEventArgs e)
         {
@@ -573,24 +624,52 @@ namespace Magic_Gamepad
         private Label _label;
         private Label _labelSub;
         private string _userKey;// each user will have seperate user key since it is not static and new object is created for each connection.
+        private Form1 _form;
 
-        public MagicGamepad(Label label, Label labelSub)
+        public MagicGamepad(Label label, Label labelSub, Form1 form)
         {
             _label = label;
             _labelSub = labelSub;
+            _form = form;
         }
+        protected override void OnMessage(MessageEventArgs e)
+        {
+            // Show approval prompt on UI thread
+            bool approved = false;
+            _label.Invoke(new Action(() =>
+            {
+                approved = _form.ShowApprovalDialog(e.Data);// e.Data will be device name.
+            }));
 
+            if (approved)
+            {
+                lock (Form1.usersLock)
+                {
+                    Form1.connectedUsers.Add(_userKey);
+                }
+                try
+                {
+                    Send("Approved");
+                }
+                catch{ }
+                _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.connectedUsers.Count})"));
+                _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
+            }
+            else
+            {
+                try
+                {
+                    Send("Rejected");
+                }
+                catch{ }
+                Sessions.CloseSession(ID); // close this websocket session
+                _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
+            }
+        }
         protected override void OnOpen()
         {
-            _userKey = Context.UserEndPoint.ToString(); // Store the user key here
-            lock (Form1.usersLock)
-            {
-                Form1.connectedUsers.Add(_userKey);
-                Debug.WriteLine($"New user connected: {_userKey}. Total users: {Form1.connectedUsers.Count}");
-            }
-
-            _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.connectedUsers.Count})"));
-            _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
+            _userKey = Context.UserEndPoint.Address.ToString(); // Store the user key here
+            _labelSub.Invoke(new Action(() => _labelSub.Text = "Approval pending..."));
         }
 
         protected override void OnClose(CloseEventArgs e)

@@ -48,10 +48,11 @@ public class UdpServer
         {
             try
             {
-                byte[] data = _udpClient.Receive(ref _localEndPoint);
+                IPEndPoint senderEndPoint = new IPEndPoint(IPAddress.Any, 0); // temp holder
+                byte[] data = _udpClient.Receive(ref senderEndPoint); // sender info goes here
                 string message = Encoding.UTF8.GetString(data);
-
-                OnMessageReceived(message);
+                string senderIp = senderEndPoint.Address.ToString();
+                OnMessageReceived(message, senderIp); // pass it along
             }
             catch (Exception ex)
             {
@@ -60,8 +61,8 @@ public class UdpServer
         }
     }
 
-    protected virtual void OnMessageReceived(string message)
+    protected virtual void OnMessageReceived(string message, string senderIp)
     {
-        MessageReceived?.Invoke(this, message);
+        MessageReceived?.Invoke(senderIp, message);
     }
 }
