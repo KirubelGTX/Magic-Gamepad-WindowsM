@@ -13,6 +13,7 @@ namespace Magic_Gamepad
 
         public Dictionary<string, Action> _commands;
         [DllImport("user32.dll", SetLastError = true)] private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
         public KeyboardMouseHelper()
         {
             _inputSimulator = new InputSimulator();
@@ -117,10 +118,15 @@ namespace Magic_Gamepad
             _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.NEXT);
             _inputSimulator.Keyboard.KeyUp(VirtualKeyCode.SHIFT);
 
-            // Release mouse buttons
-            _inputSimulator.Mouse.LeftButtonUp();
-            _inputSimulator.Mouse.RightButtonUp();
-            mouse_event(0x0040, 0, 0, 0, UIntPtr.Zero); // MMB up
+            // Only release mouse buttons if they are actually held down
+            if ((GetAsyncKeyState(0x01) & 0x8000) != 0) // VK_LBUTTON
+                _inputSimulator.Mouse.LeftButtonUp();
+
+            if ((GetAsyncKeyState(0x02) & 0x8000) != 0) // VK_RBUTTON
+                _inputSimulator.Mouse.RightButtonUp();
+
+            if ((GetAsyncKeyState(0x04) & 0x8000) != 0) // VK_MBUTTON
+                mouse_event(0x0040, 0, 0, 0, UIntPtr.Zero); // MMB up
         }
         private VirtualKeyCode CharToVKey(char character)
         {
