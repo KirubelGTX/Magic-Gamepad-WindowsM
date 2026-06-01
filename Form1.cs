@@ -355,9 +355,19 @@ namespace Magic_Gamepad
             //     if (gapMs > 0)
             //         Debug.WriteLine($"[ARRIVAL GAP] {gapMs:F3}ms ({1000.0 / gapMs:F1} msg/sec)");
             // }
-            if (sender.GetType() == typeof(BluetoothServer) || connectedUsers.Contains((string)sender))
+            if (sender.GetType() == typeof(BluetoothServer))
             {
                 ExecuteMsg(message);
+            }
+            else
+            {
+                lock (usersLock)
+                {
+                    if (connectedUsers.Contains((string)sender))
+                    {
+                        ExecuteMsg(message);
+                    }
+                }
             }
         }
         private void Form1_Load(object sender, EventArgs e)
@@ -643,17 +653,21 @@ namespace Magic_Gamepad
 
             if (approved)
             {
-                lock (Form1.usersLock)
-                {
-                    Form1.connectedUsers.Add(_userKey);
-                }
                 try
                 {
                     Send("Approved");
+                    // if the send fails for eg:
+                    // when the user exits the app while the prompt is not closed or any other reason
+                    // the below block wont be executed and will jump to catch block so the user wont be
+                    // false added.
+                    lock (Form1.usersLock)
+                    {
+                        Form1.connectedUsers.Add(_userKey);
+                        _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.connectedUsers.Count})"));
+                        _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
+                    }
                 }
                 catch{ }
-                _label.Invoke(new Action(() => _label.Text = $"Connected({Form1.connectedUsers.Count})"));
-                _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
             }
             else
             {
@@ -661,8 +675,13 @@ namespace Magic_Gamepad
                 {
                     Send("Rejected");
                 }
-                catch{ }
-                Sessions.CloseSession(ID); // close this websocket session
+                catch { }
+
+                try
+                {
+                    Sessions.CloseSession(ID);
+                }
+                catch { }
                 _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
             }
         }
@@ -681,13 +700,12 @@ namespace Magic_Gamepad
                     Form1.connectedUsers.Remove(_userKey);
                     Debug.WriteLine($"User disconnected: {_userKey}. Total users: {Form1.connectedUsers.Count}");
                 }
+                _label.Invoke(new Action(() =>
+                {
+                    _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
+                }));
+                _labelSub.Invoke(new Action(() => _labelSub.Text = Form1.connectedUsers.Count == 0 ? "Waiting for a device to connect..." : ""));
             }
-
-            _label.Invoke(new Action(() =>
-            {
-                _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
-            }));
-            _labelSub.Invoke(new Action(() => _labelSub.Text = Form1.connectedUsers.Count == 0 ? "Waiting for a device to connect...":""));
             Form1.ResetControllersAndKeys();
         }
     }
