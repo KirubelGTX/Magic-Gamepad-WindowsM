@@ -34,7 +34,11 @@ namespace Magic_Gamepad
         private static readonly Regex messagePattern = new Regex(@"Lstick: (-?\d+), (-?\d+) \| Rstick: (-?\d+), (-?\d+)\s*\|\s*Buttons:\s*\[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\]", RegexOptions.Compiled);
         public static readonly object usersLock = new object();
         public static HashSet<string> connectedUsers = new HashSet<string>();
-
+        public static readonly object approvalsLock = new object();
+        public static HashSet<string> pendingApprovals = new HashSet<string>();
+        private Form _currentApprovalDialog;
+        private volatile string _currentApprovalUser;
+        private readonly object _approvalDialogLock = new object();
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(
         IntPtr hwnd,
@@ -386,7 +390,7 @@ namespace Magic_Gamepad
             InitializeWebSocketServerWithUdp();
 
         }
-        public bool ShowApprovalDialog(string deviceName)
+        public bool ShowApprovalDialog(string deviceName, string userKey)
         {
             using (var form = new Form
             {
@@ -399,6 +403,21 @@ namespace Magic_Gamepad
                 TopMost = true
             })
             {
+                lock (_approvalDialogLock)
+                {
+                    _currentApprovalDialog = form;
+                    _currentApprovalUser = userKey;
+                }
+
+                form.FormClosed += (s, e) =>
+                {
+                    lock (_approvalDialogLock) 
+                    {
+                        _currentApprovalDialog = null;
+                        _currentApprovalUser = null;
+                    }
+                };
+
                 var label = new Label
                 {
                     Text = $"\"{deviceName}\" wants to connect",
@@ -432,6 +451,30 @@ namespace Magic_Gamepad
                 timer.Start();
 
                 return form.ShowDialog() == DialogResult.Yes;
+            }
+        }
+        public void CancelPendingApproval(string userKey)
+        {
+            lock (_approvalDialogLock)
+            {
+                if (_currentApprovalDialog == null)
+                    return;
+
+                if (_currentApprovalUser != userKey)
+                    return;
+
+
+                if (_currentApprovalDialog.InvokeRequired)
+                {
+                    _currentApprovalDialog.Invoke(new Action(() =>
+                    {
+                        _currentApprovalDialog.Close();
+                    }));
+                }
+                else
+                {
+                    _currentApprovalDialog.Close();
+                }
             }
         }
         private void BluetoothStatusChanged(object sender, EventArrivedEventArgs e)
@@ -644,13 +687,17 @@ namespace Magic_Gamepad
         }
         protected override void OnMessage(MessageEventArgs e)
         {
+            lock (Form1.approvalsLock)
+            {
+                if (Form1.pendingApprovals.Contains(_userKey)) return;
+                Form1.pendingApprovals.Add(_userKey);
+            }
             // Show approval prompt on UI thread
             bool approved = false;
             _label.Invoke(new Action(() =>
             {
-                approved = _form.ShowApprovalDialog(e.Data);// e.Data will be device name.
+                approved = _form.ShowApprovalDialog(e.Data, _userKey);// e.Data will be device name.
             }));
-
             if (approved)
             {
                 try
@@ -667,7 +714,7 @@ namespace Magic_Gamepad
                         _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
                     }
                 }
-                catch{ }
+                catch { }
             }
             else
             {
@@ -684,6 +731,10 @@ namespace Magic_Gamepad
                 catch { }
                 _labelSub.Invoke(new Action(() => _labelSub.Text = ""));
             }
+            lock (Form1.approvalsLock)
+            {
+                Form1.pendingApprovals.Remove(_userKey);
+            }
         }
         protected override void OnOpen()
         {
@@ -693,6 +744,14 @@ namespace Magic_Gamepad
 
         protected override void OnClose(CloseEventArgs e)
         {
+            lock (Form1.approvalsLock)
+            {
+                if (Form1.pendingApprovals.Contains(_userKey))
+                {
+                    Form1.pendingApprovals.Remove(_userKey);
+                    _form.CancelPendingApproval(_userKey);
+                }
+            }
             lock (Form1.usersLock)
             {
                 if (Form1.connectedUsers.Contains(_userKey))
