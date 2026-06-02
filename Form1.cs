@@ -700,11 +700,19 @@ namespace Magic_Gamepad
                     Form1.connectedUsers.Remove(_userKey);
                     Debug.WriteLine($"User disconnected: {_userKey}. Total users: {Form1.connectedUsers.Count}");
                 }
-                _label.Invoke(new Action(() =>
+                // if dispose check is not added it may crash the app when closing the app.
+                // because Form1_FormClosing calls _server.Stop() which triggers OnClose
+                if (!_label.IsDisposed) 
                 {
-                    _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
-                }));
-                _labelSub.Invoke(new Action(() => _labelSub.Text = Form1.connectedUsers.Count == 0 ? "Waiting for a device to connect..." : ""));
+                    _label.Invoke(new Action(() =>
+                    {
+                        _label.Text = Form1.connectedUsers.Count == 0 ? "Disconnected" : $"Connected({Form1.connectedUsers.Count})";
+                    }));
+                }
+                if (!_labelSub.IsDisposed)
+                {
+                    _labelSub.Invoke(new Action(() => _labelSub.Text = Form1.connectedUsers.Count == 0 ? "Waiting for a device to connect..." : ""));
+                } 
             }
             Form1.ResetControllersAndKeys();
         }
