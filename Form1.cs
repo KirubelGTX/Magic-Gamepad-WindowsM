@@ -376,15 +376,26 @@ namespace Magic_Gamepad
         }
         private void Form1_Load(object sender, EventArgs e)
         {
-            ManagementEventWatcher watcher = new ManagementEventWatcher();
-            WqlEventQuery query = new WqlEventQuery(
-                "__InstanceModificationEvent",
-                new TimeSpan(0, 0, 2),
-                "TargetInstance ISA 'Win32_NetworkAdapter' AND TargetInstance.Name LIKE '%Bluetooth%'"
-            );
-            watcher.EventArrived += new EventArrivedEventHandler(BluetoothStatusChanged);
-            watcher.Query = query;
-            watcher.Start();
+            try
+            {
+                // the below block is wrapped in try catch because some system with broken WIM
+                // or custom stripped version of Windows throws System.Management.ManagementException
+                // this might fix the error reported by the user Duck 411.
+                ManagementEventWatcher watcher = new ManagementEventWatcher();
+                WqlEventQuery query = new WqlEventQuery(
+                    "__InstanceModificationEvent",
+                    new TimeSpan(0, 0, 2),
+                    "TargetInstance ISA 'Win32_NetworkAdapter' AND TargetInstance.Name LIKE '%Bluetooth%'"
+                );
+
+                watcher.EventArrived += new EventArrivedEventHandler(BluetoothStatusChanged);
+                watcher.Query = query;
+                watcher.Start();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Bluetooth watcher unavailable: {ex.Message}");
+            }
 
             InitializeBtServer();
             InitializeWebSocketServerWithUdp();
@@ -481,7 +492,8 @@ namespace Magic_Gamepad
         {
             var instance = (ManagementBaseObject)e.NewEvent["TargetInstance"];
             var netEnabled = instance["NetEnabled"];
-
+            //the below logic gives the best result for detecting bluetooth on of state.
+            //instead of checking for netEnabled to true.
             if (netEnabled != null)
             {
                 if (bluetoothServer != null)
