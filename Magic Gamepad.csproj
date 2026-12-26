@@ -116,6 +116,7 @@
     </Compile>
     <Compile Include="KeyboardMouseHelper.cs" />
     <Compile Include="ModeDialog.cs" />
+    <Compile Include="RumbleSender.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="UdpServer.cs" />

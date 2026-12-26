@@ -267,6 +267,8 @@ namespace Magic_Gamepad
                     _controllers[i].AutoSubmitReport = false;
                     TryConnectController(i);
                 }
+                for (int i = 0; i < _controllers.Length; i++)
+                    RumbleSender.Attach(_controllers[i], singleMode ? 0 : i + 1, SendRumble);
                 // After all 4 connect, verify slots
                 for (int i = 0; i < _controllers.Length; i++)
                 {
@@ -292,6 +294,12 @@ namespace Magic_Gamepad
                 MessageBox.Show("ViGEmBus not found. Please reinstall the the application or ViGEmBus driver and restart the application.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Environment.Exit(0);
             }
+        }
+        // SendRumble: forwards rumble to phones, calls SendWifi and SendToAll.
+        private void SendRumble(string message)
+        {
+            RumbleSender.SendWifi(_server, message);
+            bluetoothServer?.SendToAll(message);
         }
         private void TryConnectController(int index)
         {

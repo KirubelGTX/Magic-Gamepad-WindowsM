@@ -78,6 +78,17 @@ namespace Magic_Gamepad
                 _labelSub?.Invoke(new Action(() => _labelSub.Text = "Waiting for a device to connect..."));
             }
         }
+        // SendToAll: writes one line to every Bluetooth phone, calls NetworkStream.Write.
+        public void SendToAll(string message)
+        {
+            byte[] data = Encoding.ASCII.GetBytes(message + "\n");
+            try
+            {
+                foreach (var stream in _clientStreams.Values.ToList())
+                    stream.Write(data, 0, data.Length);
+            }
+            catch (Exception ex) { Debug.WriteLine($"Rumble Bluetooth send failed: {ex.Message}"); }
+        }
         private void ReceiveMessages()
         {
             while (_isRunning)
