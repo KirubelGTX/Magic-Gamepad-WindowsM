@@ -11,7 +11,7 @@ namespace MagicGamepad
 
     internal static class Program
     {
-        private static readonly string mutexName = "SingleInstanceAppMutex";
+        private static readonly string mutexName = "ModdedGamepadMutex";
         /// <summary>
         /// The main entry point for the application.
         /// </summary>

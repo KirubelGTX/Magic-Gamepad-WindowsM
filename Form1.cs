@@ -59,7 +59,7 @@ namespace Magic_Gamepad
         private void Form1_Shown(object sender, EventArgs e)
         {
             AutoUpdater.ShowSkipButton = false;
-            AutoUpdater.Start("https://technosaurus8.github.io/MagicGamepad/update.xml");
+            //AutoUpdater.Start("https://technosaurus8.github.io/MagicGamepad/update.xml");
         }
         protected override void OnHandleCreated(EventArgs e)
         {
