@@ -60,6 +60,7 @@ namespace Magic_Gamepad
                     client.Close();
                 }
                 catch { }
+                Form1.Release(client);
             }
 
             try
@@ -84,6 +85,11 @@ namespace Magic_Gamepad
                 try
                 {
                     BluetoothClient client = _bluetoothListener.AcceptBluetoothClient();
+                    if (!Form1.TryClaim(client))
+                    {
+                        client.Close();
+                        continue;
+                    }
                     string clientKey = client.Client.RemoteEndPoint.ToString();
                     _clientKeys[client] = clientKey;
 
@@ -144,6 +150,7 @@ namespace Magic_Gamepad
                 try { client.Close(); } catch { }
                 _clients.Remove(client);
             }
+            Form1.Release(client);
             Form1.ResetControllersAndKeys();
         }
 

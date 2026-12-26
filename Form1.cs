@@ -25,6 +25,8 @@ namespace Magic_Gamepad
     {
         private ViGEmClient _client;
         private static IXbox360Controller[] _controllers = new IXbox360Controller[4];
+        public static bool singleMode;
+        private static object _owner;
         private WebSocketServer _server;
         private UdpServer udpServer;
         private BluetoothServer bluetoothServer;
@@ -50,11 +52,39 @@ namespace Magic_Gamepad
         public Form1()
         {
             InitializeComponent();
+            singleMode = ModeDialog.AskSingleMode();
+            if (singleMode) _controllers = new IXbox360Controller[1];
             InitializeControllers();
             _keyboardMouseHelper = new KeyboardMouseHelper();
             NetworkChange.NetworkAddressChanged += NetworkChange_NetworkAddressChanged;
             this.FormClosing += Form1_FormClosing;
             this.Shown += Form1_Shown;
+        }
+        // TryClaim: gives the single slot to who if free, calls nothing.
+        public static bool TryClaim(object who)
+        {
+            lock (usersLock)
+            {
+                if (!singleMode) return true;
+                if (_owner == null) _owner = who;
+                return _owner == who;
+            }
+        }
+        // Release: frees the slot if who owns it (always true in multi), calls nothing.
+        public static bool Release(object who)
+        {
+            lock (usersLock)
+            {
+                if (!singleMode) return true;
+                if (_owner != who) return false;
+                _owner = null;
+                return true;
+            }
+        }
+        // IsTaken: says if the single slot is busy, calls nothing.
+        public static bool IsTaken()
+        {
+            lock (usersLock) return singleMode && _owner != null;
         }
         private void Form1_Shown(object sender, EventArgs e)
         {
@@ -231,14 +261,14 @@ namespace Magic_Gamepad
             {
                 _client = new ViGEmClient();
 
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < _controllers.Length; i++)
                 {
                     _controllers[i] = _client.CreateXbox360Controller();
                     _controllers[i].AutoSubmitReport = false;
                     TryConnectController(i);
                 }
                 // After all 4 connect, verify slots
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < _controllers.Length; i++)
                 {
                     try
                     {
@@ -647,8 +677,8 @@ namespace Magic_Gamepad
             else if (message.Length >= 2 && message[0] == 'p' && char.IsDigit(message[1]))
             {
                 int playerIndex = message[1] - '1'; // '1'→0, '2'→1, '3'→2, '4'→3
-                if (playerIndex >= 0 && playerIndex < _controllers.Length)
-                    EmulateGamepad(_controllers[playerIndex], message.Substring(2));
+                if (playerIndex >= 0 && playerIndex < 4)
+                    EmulateGamepad(_controllers[singleMode ? 0 : playerIndex], message.Substring(2));
             }
             else
             {
@@ -699,6 +729,11 @@ namespace Magic_Gamepad
         }
         protected override void OnMessage(MessageEventArgs e)
         {
+            if (!Form1.TryClaim(this))
+            {
+                try { Send("Rejected"); Sessions.CloseSession(ID); } catch { }
+                return;
+            }
             lock (Form1.approvalsLock)
             {
                 if (Form1.pendingApprovals.Contains(_userKey)) return;
@@ -751,11 +786,13 @@ namespace Magic_Gamepad
         protected override void OnOpen()
         {
             _userKey = Context.UserEndPoint.Address.ToString(); // Store the user key here
-            _labelSub.Invoke(new Action(() => _labelSub.Text = "Approval pending..."));
+            if (!Form1.IsTaken())
+                _labelSub.Invoke(new Action(() => _labelSub.Text = "Approval pending..."));
         }
 
         protected override void OnClose(CloseEventArgs e)
         {
+            if (!Form1.Release(this)) return;
             lock (Form1.approvalsLock)
             {
                 if (Form1.pendingApprovals.Contains(_userKey))
